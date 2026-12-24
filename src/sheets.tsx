@@ -203,7 +203,7 @@ export function EntrySheet({ entry, open, back, close }: SheetProps & { entry: N
 
         {!watched && (
           <>
-            <Label>Looking forward to it</Label>
+            <Label>Particularly interested</Label>
             <Choices options={['Yes', 'No']} value={priority ? 'Yes' : 'No'} onChange={(v) => setPriority(v === 'Yes')} />
           </>
         )}

@@ -7,7 +7,7 @@ export type ParseResult = { entries: NewEntry[]; skipped: string[] };
 /**
  * Reads the Notes list format:
  *   Hells Kitchen 24.12 (26)(2.5*)(1.5)   watched: year, rating, date
- *   Minions & Monsters (26)(PC)*          to watch: year, service, looking forward to it
+ *   Minions & Monsters (26)(PC)*          to watch: year, service, particularly interested
  *   Harry Potter 1.1 (26)(M)(12.25)       to watch: year, service, release date
  */
 export function parseNotes(text: string, now = new Date().getFullYear()): ParseResult {
