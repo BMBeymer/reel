@@ -1,20 +1,91 @@
+import * as Haptics from 'expo-haptics';
 import { StatusBar } from 'expo-status-bar';
-import { StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import { Modal, Platform, View } from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { Browse } from './src/browse';
+import { todayISO } from './src/format';
+import { ToWatch, Watched } from './src/lists';
+import { More } from './src/more';
+import { EntrySheet, LinkSheet, TitleSheet, type Sheet } from './src/sheets';
+import { LibraryProvider, useLibrary } from './src/store';
+import { LINE, Press, T } from './src/ui';
 
-export default function App() {
+const TABS = { Watched, 'To watch': ToWatch, Browse, More };
+type Tab = keyof typeof TABS;
+
+function Main() {
+  const { ready, problem } = useLibrary();
+  const [tab, setTab] = useState<Tab>('Watched');
+  const [sheets, setSheets] = useState<Sheet[]>([]);
+  const open = (s: Sheet) => setSheets((all) => [...all, s]);
+  const props = { open, back: () => setSheets((all) => all.slice(0, -1)), close: () => setSheets([]) };
+  const Screen = TABS[tab];
+
+  if (!ready) return null;
   return (
-    <View style={styles.container}>
-      <Text>Open up App.tsx to start working on your app!</Text>
-      <StatusBar style="auto" />
-    </View>
+    <SafeAreaView style={{ flex: 1, backgroundColor: '#000' }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16, paddingTop: 8, minHeight: 48 }}>
+        <T accessibilityRole="header" style={{ fontSize: 26, lineHeight: 34, fontWeight: '600' }}>{tab}</T>
+        {(tab === 'Watched' || tab === 'To watch') && (
+          <Press
+            label={tab === 'Watched' ? 'Log something by hand' : 'Add something by hand'}
+            onPress={() =>
+              open({
+                type: 'entry',
+                entry: tab === 'Watched'
+                  ? { list: 'watched', kind: 'movie', title: '', watched: todayISO() }
+                  : { list: 'watch', kind: 'movie', title: '' },
+              })
+            }
+          >
+            <T>Add</T>
+          </Press>
+        )}
+      </View>
+      {problem && <T style={{ padding: 16 }}>{problem}</T>}
+      <View style={{ flex: 1 }}>
+        <Screen open={open} />
+      </View>
+      <View accessibilityRole="tablist" style={{ flexDirection: 'row', borderTopWidth: 1, borderColor: LINE }}>
+        {(Object.keys(TABS) as Tab[]).map((t) => (
+          <Press
+            key={t}
+            selected={t === tab}
+            style={{ flex: 1, alignItems: 'center', minHeight: 48 }}
+            onPress={() => {
+              if (Platform.OS !== 'web') Haptics.selectionAsync();
+              setTab(t);
+            }}
+          >
+            <T dim={t !== tab}>{t}</T>
+          </Press>
+        ))}
+      </View>
+
+      <Modal visible={sheets.length > 0} animationType="slide" presentationStyle="pageSheet" onRequestClose={props.close}>
+        <View style={{ flex: 1, backgroundColor: '#000', paddingTop: 8 }}>
+          {sheets.map((s, i) => (
+            // Sheets underneath stay mounted so unsaved typing is still there on the way back.
+            <View key={i} style={{ flex: 1, display: i === sheets.length - 1 ? 'flex' : 'none' }}>
+              {s.type === 'entry' && <EntrySheet entry={s.entry} {...props} />}
+              {s.type === 'title' && <TitleSheet title={s.title} {...props} />}
+              {s.type === 'link' && <LinkSheet entry={s.entry} {...props} />}
+            </View>
+          ))}
+        </View>
+      </Modal>
+    </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#fff',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-});
+export default function App() {
+  return (
+    <SafeAreaProvider style={{ backgroundColor: '#000' }}>
+      <StatusBar style="light" />
+      <LibraryProvider>
+        <Main />
+      </LibraryProvider>
+    </SafeAreaProvider>
+  );
+}

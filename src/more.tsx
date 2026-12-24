@@ -1,0 +1,132 @@
+import { useMemo, useState } from 'react';
+import { Linking, ScrollView, Share, View } from 'react-native';
+import { onlyNew, parseNotes, writeNotes } from './notes';
+import type { Open } from './sheets';
+import { groupOf, useLibrary } from './store';
+import { checkKey } from './tmdb';
+import type { Entry } from './types';
+import { Action, Field, Label, Press, T } from './ui';
+
+export function More({ open }: { open: Open }) {
+  const { entries, apiKey, setApiKey, importNew, matchAll, progress } = useLibrary();
+  const [key, setKey] = useState('');
+  const [keyNote, setKeyNote] = useState<string>();
+  const [text, setText] = useState('');
+  const [importNote, setImportNote] = useState<string>();
+  const [matchNote, setMatchNote] = useState<string>();
+  const [exportNote, setExportNote] = useState<string>();
+
+  const preview = useMemo(() => {
+    if (!text.trim()) return undefined;
+    const { entries: found, skipped } = parseNotes(text);
+    return { found, skipped, fresh: onlyNew(entries, found).length };
+  }, [text, entries]);
+
+  const unmatched = useMemo(() => {
+    const groups = new Map<string, { entry: Entry; count: number }>();
+    for (const e of entries) {
+      if (e.tmdb) continue;
+      const g = groups.get(groupOf(e));
+      if (g) g.count++;
+      else groups.set(groupOf(e), { entry: e, count: 1 });
+    }
+    return [...groups.values()].sort((a, b) => b.count - a.count);
+  }, [entries]);
+
+  const saveKey = async () => {
+    setKeyNote('Checking');
+    try {
+      await checkKey(key.trim());
+      await setApiKey(key.trim());
+      setKey('');
+      setKeyNote(undefined);
+    } catch (e) {
+      setKeyNote((e as Error).message);
+    }
+  };
+
+  const doExport = async () => {
+    try {
+      await Share.share({ message: writeNotes(entries) });
+      setExportNote(undefined);
+    } catch {
+      setExportNote('Sharing is not available here.');
+    }
+  };
+
+  return (
+    <ScrollView automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 48 }}>
+      <Label>Import from Notes</Label>
+      <T>Copy your whole note and paste it here. Lines that are not movies or shows are left out.</T>
+      <Field value={text} onChangeText={(t) => { setText(t); setImportNote(undefined); }} placeholder="Paste here" multiline scrollEnabled style={{ maxHeight: 140 }} />
+      {preview && (
+        <>
+          <T style={{ marginTop: 8 }}>
+            {`${preview.fresh} to add` +
+              (preview.found.length > preview.fresh ? `, ${preview.found.length - preview.fresh} already saved` : '') +
+              (preview.skipped.length ? `, ${preview.skipped.length} lines left out` : '')}
+          </T>
+          {preview.skipped.slice(0, 8).map((s, i) => <T dim key={i} numberOfLines={1}>{s}</T>)}
+          {preview.skipped.length > 8 && <T dim>{`and ${preview.skipped.length - 8} more`}</T>}
+          <Action
+            title={`Add ${preview.fresh}`}
+            disabled={!preview.fresh}
+            onPress={() => { const n = importNew(preview.found); setText(''); setImportNote(`Added ${n}.`); }}
+          />
+        </>
+      )}
+      {importNote && <T style={{ marginTop: 8 }}>{importNote}</T>}
+
+      <Label>Export</Label>
+      <T>Your lists are saved only on this phone. Export now and then to keep a copy.</T>
+      <Action title="Export as text" onPress={doExport} disabled={!entries.length} />
+      {exportNote && <T dim>{exportNote}</T>}
+
+      <Label>TMDB key</Label>
+      {apiKey ? (
+        <>
+          <T>Connected. Search, release dates and streaming services are on.</T>
+          <Action title="Remove key" onPress={() => setApiKey('')} />
+        </>
+      ) : (
+        <>
+          <T>Needed for browsing, release dates and streaming services. It is free from themoviedb.org, under Settings, API.</T>
+          <Field value={key} onChangeText={setKey} placeholder="API key or read access token" autoCapitalize="none" secureTextEntry />
+          <Action title="Save key" onPress={saveKey} disabled={!key.trim()} />
+          {keyNote && <T dim>{keyNote}</T>}
+        </>
+      )}
+
+      {!!apiKey && !!unmatched.length && (
+        <>
+          <Label>{`Not matched to TMDB  ${unmatched.length}`}</Label>
+          <T>Matching fills in where things stream. Exact names are found for you. Shortened ones, like HOTD, need a tap.</T>
+          <Action
+            title={progress ? `Matching ${progress.done} of ${progress.total}` : 'Match automatically'}
+            disabled={!!progress}
+            onPress={() => {
+              setMatchNote(undefined);
+              matchAll().then(
+                (r) => setMatchNote(`Matched ${r.matched}. ${r.left} left to do by hand.`),
+                (e) => setMatchNote(e.message),
+              );
+            }}
+          />
+          {matchNote && <T style={{ marginVertical: 8 }}>{matchNote}</T>}
+          {!progress && unmatched.slice(0, 100).map(({ entry, count }) => (
+            <Press key={entry.id} onPress={() => open({ type: 'link', entry })}>
+              <View style={{ flexDirection: 'row', gap: 12 }}>
+                <T style={{ flex: 1 }}>{entry.title}</T>
+                {count > 1 && <T>{count}</T>}
+              </View>
+            </Press>
+          ))}
+        </>
+      )}
+
+      <Label>About</Label>
+      <T dim>This product uses the TMDB API but is not endorsed or certified by TMDB. Streaming availability is from JustWatch.</T>
+      <Action title="themoviedb.org" onPress={() => Linking.openURL('https://www.themoviedb.org')} />
+    </ScrollView>
+  );
+}

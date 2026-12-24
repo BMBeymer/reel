@@ -1,0 +1,31 @@
+# Reel
+
+A plain text log of the movies and TV you have watched and want to watch.
+Built with Expo (React Native). Lists are stored only on the phone.
+
+## Put it on your iPhone with TestFlight (no Mac needed)
+
+You need Node.js 22 or later on a Windows, Mac or Linux computer, a free account
+at expo.dev, and your Apple Developer account.
+
+    npm install
+    npx eas-cli@latest login
+    npx eas-cli@latest build --platform ios --profile production --auto-submit
+
+Say yes when it offers to create the project and the Apple certificates. You sign
+in to Apple yourself. When the build is done, open the TestFlight app.
+
+## First run
+
+1. More > Import from Notes: paste the whole note.
+2. More > TMDB key: paste a key from themoviedb.org (Settings > API).
+3. More > Match automatically, then tap shortened names to match them by hand.
+
+## Development
+
+    npm run web        # open it in a browser
+    npm test           # note format tests
+    npm run typecheck
+
+`NOTES_FILE=path/to/note.txt npm test` also checks that a real note survives an
+import and export. Keep that file out of the repository.
