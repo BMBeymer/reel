@@ -29,36 +29,7 @@
         }
       ],
       "expo-background-task",
-      "./plugins/with-icloud",
-      [
-        "expo-widgets",
-        {
-          "widgets": [
-            {
-              "name": "TonightsPick",
-              "displayName": "Tonight's pick",
-              "description": "Something from your to watch list, new each day.",
-              "ios": {
-                "supportedFamilies": [
-                  "systemSmall",
-                  "systemMedium"
-                ]
-              }
-            },
-            {
-              "name": "NextEpisodes",
-              "displayName": "Next episodes",
-              "description": "The next episode of the shows you are watching.",
-              "ios": {
-                "supportedFamilies": [
-                  "systemSmall",
-                  "systemMedium"
-                ]
-              }
-            }
-          ]
-        }
-      ]
+      "./plugins/with-icloud"
     ],
     "scheme": "reel"
   }
