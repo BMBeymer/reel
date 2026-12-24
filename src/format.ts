@@ -41,6 +41,17 @@ export const episodeCode = (e: Pick<Entry, 'season' | 'episode'>) =>
 export const fullTitle = (e: Pick<Entry, 'title' | 'season' | 'episode'>) =>
   [e.title, episodeCode(e)].filter(Boolean).join(' ');
 
+export const REWATCH = '↻';
+
+/** Movies are the same title when name and year agree; a show is one title across years. */
+export const groupOf = (e: Pick<Entry, 'kind' | 'title' | 'year'>) =>
+  `${e.kind}|${e.title.toLowerCase()}|${e.kind === 'movie' ? (e.year ?? '') : ''}`;
+
+/** The same movie or show, by TMDB number when both have one. */
+type Named = Pick<Entry, 'kind' | 'title' | 'year' | 'tmdb'>;
+export const sameTitle = (a: Named, b: Named) =>
+  a.kind === b.kind && (a.tmdb && b.tmdb ? a.tmdb === b.tmdb : groupOf(a) === groupOf(b));
+
 export const shortYear = (y: number) => `(${pad(y % 100)})`;
 
 /** Two-digit years: up to five years ahead is this century, the rest is last century. */
@@ -56,9 +67,10 @@ export function shelfOf(e: Entry, today = todayISO()): Shelf {
   return e.shelf ?? 'out';
 }
 
-/** The release date until it is out, then where it streams, then its year. */
+/** The release date until it is out, then where it streams. */
 export function whereText(e: Entry, today = todayISO()): string {
   if (e.release && e.release > today) return shortDate(e.release, Number(today.slice(0, 4)));
-  if (e.service) return e.service;
-  return e.year ? shortYear(e.year) : '';
+  return e.service ?? '';
 }
+
+export const yearText = (e: Pick<Entry, 'year' | 'release'>) => String(e.year ?? e.release?.slice(0, 4) ?? '');

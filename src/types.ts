@@ -19,7 +19,12 @@ export type Entry = {
   /** ISO date, YYYY-MM-DD. */
   release?: string;
   service?: string;
+  /** Particularly interested: shown in bold on the to watch list. */
   priority?: boolean;
+  /** Seen before this. Shown as ↻. */
+  rewatch?: boolean;
+  /** Place in the hand-made order, if the list was rearranged. */
+  pos?: number;
   /** Where the notes had it. Release date and service take over when known. */
   shelf?: Shelf;
   tmdb?: number;
@@ -28,3 +33,17 @@ export type Entry = {
 };
 
 export type NewEntry = Omit<Entry, 'id' | 'seq'>;
+
+/** A movie or a whole show in a custom list. Its rating and date come from the watched log. */
+export type ListItem = {
+  id: string;
+  kind: 'movie' | 'tv';
+  title: string;
+  year?: number;
+  tmdb?: number;
+  rewatch?: boolean;
+};
+export type NewItem = Omit<ListItem, 'id'>;
+
+export type CustomList = { id: string; name: string; ranked: boolean; items: ListItem[] };
+export type ImportedList = { name: string; ranked: boolean; items: NewItem[] };

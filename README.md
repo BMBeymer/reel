@@ -21,11 +21,19 @@ in to Apple yourself. When the build is done, open the TestFlight app.
 2. More > TMDB key: paste a key from themoviedb.org (Settings > API).
 3. More > Match automatically, then tap shortened names to match them by hand.
 
+## Updating the app
+
+Export first (More > Export as text) and keep the text somewhere safe. Then build
+again the same way as before, into the same app, so the lists on the phone stay.
+
 ## Development
 
     npm run web        # open it in a browser
     npm test           # note format tests
     npm run typecheck
+
+The export includes custom lists and rewatches. It does not keep a hand-made order
+of the watched list, or which TMDB title something was matched to.
 
 `NOTES_FILE=path/to/note.txt npm test` also checks that a real note survives an
 import and export. Keep that file out of the repository.

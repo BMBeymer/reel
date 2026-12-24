@@ -2,21 +2,43 @@ import * as Haptics from 'expo-haptics';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Alert, Platform, ScrollView, View } from 'react-native';
 import { Results } from './browse';
+import { ItemSheet, PickSheet, ToListSheet } from './custom';
 import {
-  addDays, episodeCode, formatRating, fullTitle, parseShortDate, RATINGS, shortDate, todayISO,
+  addDays, episodeCode, formatRating, fullTitle, parseShortDate, RATINGS, REWATCH, sameTitle, shortDate, todayISO,
 } from './format';
+import { toItem } from './notes';
 import { useLibrary } from './store';
 import { getDetails, getSeason, type Details, type Episode, type Title } from './tmdb';
-import type { Entry, NewEntry } from './types';
+import type { Entry, NewEntry, NewItem } from './types';
 import { Action, Choices, Field, Label, Press, T } from './ui';
 
 export type Sheet =
   | { type: 'entry'; entry: NewEntry | Entry }
   | { type: 'title'; title: Title }
-  | { type: 'link'; entry: Entry };
+  | { type: 'link'; entry: Entry }
+  | { type: 'toList'; item: NewItem }
+  | { type: 'pick'; list: string }
+  | { type: 'item'; list: string; item: string };
 export type Open = (sheet: Sheet) => void;
 
 export type SheetProps = { open: Open; back: () => void; close: () => void };
+
+export function SheetView({ sheet: s, ...props }: SheetProps & { sheet: Sheet }) {
+  switch (s.type) {
+    case 'entry': return <EntrySheet entry={s.entry} {...props} />;
+    case 'title': return <TitleSheet title={s.title} {...props} />;
+    case 'link': return <LinkSheet entry={s.entry} {...props} />;
+    case 'toList': return <ToListSheet item={s.item} {...props} />;
+    case 'pick': return <PickSheet list={s.list} {...props} />;
+    case 'item': return <ItemSheet list={s.list} item={s.item} {...props} />;
+  }
+}
+
+/** A log of the same movie, or the same episode, from before this one. */
+const seenBefore = (entries: Entry[], e: NewEntry | Entry) =>
+  entries.some(
+    (x) => x.list === 'watched' && !('id' in e && x.id === e.id) && sameTitle(x, e) && x.season === e.season && x.episode === e.episode,
+  );
 
 export function SheetHead({ left, onLeft, right, onRight, disabled }: {
   left: string;
@@ -33,7 +55,7 @@ export function SheetHead({ left, onLeft, right, onRight, disabled }: {
   );
 }
 
-const Body = ({ children }: { children: ReactNode }) => (
+export const Body = ({ children }: { children: ReactNode }) => (
   <ScrollView
     automaticallyAdjustKeyboardInsets
     keyboardShouldPersistTaps="handled"
@@ -43,7 +65,7 @@ const Body = ({ children }: { children: ReactNode }) => (
   </ScrollView>
 );
 
-function confirmDelete(name: string, onYes: () => void) {
+export function confirmDelete(name: string, onYes: () => void) {
   if (Platform.OS === 'web') {
     if (window.confirm(`Delete ${name}?`)) onYes();
     return;
@@ -72,6 +94,8 @@ export function EntrySheet({ entry, open, back, close }: SheetProps & { entry: N
   const [release, setRelease] = useState(entry.release ? shortDate(entry.release) : '');
   const [service, setService] = useState(entry.service ?? '');
   const [priority, setPriority] = useState(!!entry.priority);
+  // A new log of something seen before starts out as a rewatch.
+  const [rewatch, setRewatch] = useState(entry.rewatch ?? (!saved && entry.list === 'watched' && !!entry.title && seenBefore(entries, entry)));
 
   useEffect(() => {
     if (!saved?.tmdb) return;
@@ -111,6 +135,8 @@ export function EntrySheet({ entry, open, back, close }: SheetProps & { entry: N
       release: releaseISO,
       service: service.trim() || undefined,
       priority: priority || undefined,
+      rewatch: rewatch || undefined,
+      pos: list === base.list ? base.pos : undefined,
     };
   };
 
@@ -128,7 +154,7 @@ export function EntrySheet({ entry, open, back, close }: SheetProps & { entry: N
   const next = () => {
     const s = number(season)!;
     const e = number(episode)! + 1;
-    const { rating: _r, id: _i, seq: _s, ...rest } = { ...entry, ...saved } as Entry;
+    const { rating: _r, id: _i, seq: _s, pos: _p, rewatch: _w, ...rest } = { ...entry, ...saved } as Entry;
     const already = entries.some(
       (x) => x.list === 'watched' && x.title === rest.title && x.season === s && x.episode === e,
     );
@@ -139,6 +165,7 @@ export function EntrySheet({ entry, open, back, close }: SheetProps & { entry: N
   };
 
   const markWatched = () => {
+    if (seenBefore(entries, build())) setRewatch(true);
     setList('watched');
     setDate(shortDate(todayISO()));
   };
@@ -153,6 +180,13 @@ export function EntrySheet({ entry, open, back, close }: SheetProps & { entry: N
         {saved?.list === 'watch' && !watched && <Action title="Watched it" onPress={markWatched} />}
         {saved?.list === 'watched' && kind === 'tv' && !!number(episode) && (
           <Action title={`Log next episode ${number(season)}.${number(episode)! + 1}`} onPress={next} />
+        )}
+
+        {!watched && (
+          <>
+            <Label>Particularly interested</Label>
+            <Choices options={['Yes', 'No']} value={priority ? 'Yes' : 'No'} onChange={(v) => setPriority(v === 'Yes')} />
+          </>
         )}
 
         {watched && (
@@ -185,6 +219,9 @@ export function EntrySheet({ entry, open, back, close }: SheetProps & { entry: N
           </>
         )}
 
+        <Label>{`Rewatch ${REWATCH}`}</Label>
+        <Choices options={['Yes', 'No']} value={rewatch ? 'Yes' : 'No'} onChange={(v) => setRewatch(v === 'Yes')} />
+
         <Label>Type</Label>
         <Choices options={['Movie', 'TV']} value={kind === 'tv' ? 'TV' : 'Movie'} onChange={(v) => setKind(v === 'TV' ? 'tv' : 'movie')} />
         {kind === 'tv' && (
@@ -201,15 +238,9 @@ export function EntrySheet({ entry, open, back, close }: SheetProps & { entry: N
         <Label>Streaming on</Label>
         <Field accessibilityLabel="Streaming on" value={service} onChangeText={setService} placeholder="Netflix" />
 
-        {!watched && (
-          <>
-            <Label>Particularly interested</Label>
-            <Choices options={['Yes', 'No']} value={priority ? 'Yes' : 'No'} onChange={(v) => setPriority(v === 'Yes')} />
-          </>
-        )}
-
         {saved && (
           <View style={{ marginTop: 28 }}>
+            <Action title="Add to a list" onPress={() => open({ type: 'toList', item: toItem({ ...saved, rewatch: saved.kind === 'movie' ? rewatch : undefined, year: saved.kind === 'movie' ? saved.year : undefined }) })} />
             {!!saved.tmdb && <Action title="Details" onPress={() => open({ type: 'title', title: { id: saved.tmdb!, kind: saved.kind, title: saved.title } })} />}
             {!!apiKey && <Action title={saved.tmdb ? 'Change TMDB match' : 'Match to TMDB'} onPress={() => open({ type: 'link', entry: saved })} />}
             <Action title="Delete" onPress={() => confirmDelete(fullTitle(saved), () => { remove(saved.id); close(); })} />
@@ -221,7 +252,7 @@ export function EntrySheet({ entry, open, back, close }: SheetProps & { entry: N
 }
 
 export function TitleSheet({ title, open, back }: SheetProps & { title: Title }) {
-  const { apiKey, entries, add } = useLibrary();
+  const { apiKey, entries, add, update } = useLibrary();
   const [info, setInfo] = useState<Details>();
   const [problem, setProblem] = useState<string>();
   const [season, setSeason] = useState<number>();
@@ -241,7 +272,8 @@ export function TitleSheet({ title, open, back }: SheetProps & { title: Title })
   }, [apiKey, title.id, season]);
 
   const mine = entries.filter((e) => e.tmdb === title.id && e.kind === title.kind);
-  const wanted = mine.some((e) => e.list === 'watch');
+  const want = mine.find((e) => e.list === 'watch');
+  const wanted = !!want;
   const logs = mine.filter((e) => e.list === 'watched');
   // Keep using the name already in the list, such as "Abbott" for Abbott Elementary.
   const name = mine[0]?.title ?? info?.title ?? title.title;
@@ -283,7 +315,14 @@ export function TitleSheet({ title, open, back }: SheetProps & { title: Title })
             <T style={{ marginTop: 4 }}>{info.service ? `Streaming on ${info.service}` : 'Not streaming'}</T>
             <View style={{ marginTop: 16 }}>
               <Action title={wanted ? 'On your to watch list' : 'Want to watch'} disabled={wanted} onPress={() => add([base('watch')])} />
+              {want && (
+                <Action
+                  title={want.priority ? 'Particularly interested: yes' : 'Mark as particularly interested'}
+                  onPress={() => { const { id, seq: _s, ...rest } = want; update(id, { ...rest, priority: !want.priority || undefined }); }}
+                />
+              )}
               {title.kind === 'movie' && <Action title={logs.length ? 'Watched it again' : 'Watched it'} onPress={() => log()} />}
+              <Action title="Add to a list" onPress={() => open({ type: 'toList', item: { kind: title.kind, title: name, tmdb: title.id, ...(title.kind === 'movie' ? { year: yearOf(info.release) } : {}) } })} />
             </View>
             {!!info.overview && <T style={{ marginTop: 20 }}>{info.overview}</T>}
             {!!info.cast.length && <><Label>Cast</Label><T>{info.cast.join(', ')}</T></>}

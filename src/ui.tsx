@@ -77,31 +77,87 @@ export const Field = ({ style, ...props }: TextInputProps) => (
   />
 );
 
-/** One line of a list: name, where or when, rating, watch date. */
+/** Like Choices, but any number can be on. */
+export function Toggles({ options, value, onChange }: {
+  options: readonly string[];
+  value: string[];
+  onChange: (v: string[]) => void;
+}) {
+  return (
+    <View style={styles.choices}>
+      {options.map((o) => {
+        const on = value.includes(o);
+        return (
+          <Press key={o} selected={on} onPress={() => onChange(on ? value.filter((x) => x !== o) : [...value, o])}>
+            <T dim={!on} style={on && { fontWeight: '700' }}>{o}</T>
+          </Press>
+        );
+      })}
+    </View>
+  );
+}
+
+export type Cell = { text?: string; width: number };
+export const YEAR = 48;
+export const RATING = 42;
+export const DATE = 54;
+export const WHERE = 88;
+
+/** Column titles. Tapping one sorts by it, and tapping again turns it around. */
+export function Heads<C extends string>({ columns, sort, onSort }: {
+  columns: { by?: C; text: string; width?: number }[];
+  sort?: { by: string; desc: boolean };
+  onSort?: (by: C) => void;
+}) {
+  return (
+    <View style={styles.heads}>
+      {columns.map((c) => {
+        const on = !!c.by && sort?.by === c.by;
+        const text = (
+          <T dim={!on} maxFontSizeMultiplier={1.1} style={[styles.head, !!c.width && { textAlign: 'right' }]}>
+            {c.text + (on ? (sort!.desc ? ' ↓' : ' ↑') : '')}
+          </T>
+        );
+        const size = c.width ? { width: c.width } : { flex: 1 };
+        return c.by && onSort ? (
+          <Press
+            key={c.text}
+            label={`Sort by ${c.text.replace('\n', ' ')}`}
+            selected={on}
+            onPress={() => onSort(c.by!)}
+            style={[size, { justifyContent: 'flex-end' }]}
+          >
+            {text}
+          </Press>
+        ) : (
+          <View key={c.text} style={[size, { justifyContent: 'flex-end' }]}>{text}</View>
+        );
+      })}
+    </View>
+  );
+}
+
+/** One line of a list: the name, then a cell for each column. */
 export function Row({
-  title, where, rating, date, onPress, columns = true,
+  title, cells, onPress, bold, label,
 }: {
   title: string;
-  where?: string;
-  rating?: string;
-  date?: string;
+  cells: Cell[];
   onPress: () => void;
-  columns?: boolean;
+  bold?: boolean;
+  label?: string;
 }) {
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={label}
       onPress={onPress}
       style={({ pressed }) => [styles.row, pressed && { opacity: 0.45 }]}
     >
-      <T style={styles.title}>{title}</T>
-      <T maxFontSizeMultiplier={1.15} style={[styles.meta, { maxWidth: 96 }]}>{where}</T>
-      {columns && (
-        <>
-          <T maxFontSizeMultiplier={1.15} style={[styles.meta, { width: 34 }]}>{rating}</T>
-          <T maxFontSizeMultiplier={1.15} style={[styles.meta, { width: 46 }]}>{date}</T>
-        </>
-      )}
+      <T style={[styles.title, bold && { fontWeight: '700' }]}>{title}</T>
+      {cells.map((c, i) => (
+        <T key={i} maxFontSizeMultiplier={1.1} style={[styles.meta, { width: c.width }]}>{c.text}</T>
+      ))}
     </Pressable>
   );
 }
@@ -114,6 +170,8 @@ export const styles = StyleSheet.create({
   choices: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 20 },
   field: { minHeight: 44, minWidth: 0, borderBottomWidth: 1, borderColor: LINE, paddingVertical: 8, outlineWidth: 0 },
   row: { flexDirection: 'row', alignItems: 'baseline', gap: 8, paddingVertical: 9, paddingHorizontal: 16 },
+  heads: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingBottom: 6, backgroundColor: '#000', borderBottomWidth: 1, borderColor: LINE },
+  head: { fontSize: 12, lineHeight: 15 },
   title: { flex: 1 },
   meta: { fontSize: 14, textAlign: 'right', fontVariant: ['tabular-nums'] },
 });

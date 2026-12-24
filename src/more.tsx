@@ -1,14 +1,15 @@
 import { useMemo, useState } from 'react';
 import { Linking, ScrollView, Share, View } from 'react-native';
 import { onlyNew, parseNotes, writeNotes } from './notes';
-import type { Open } from './sheets';
-import { groupOf, useLibrary } from './store';
+import type { TabProps } from './lists';
+import { groupOf, REWATCH } from './format';
+import { useLibrary } from './store';
 import { checkKey } from './tmdb';
 import type { Entry } from './types';
 import { Action, Field, Label, Press, T } from './ui';
 
-export function More({ open }: { open: Open }) {
-  const { entries, apiKey, setApiKey, importNew, matchAll, progress } = useLibrary();
+export function More({ open }: TabProps) {
+  const { entries, lists, markRewatches, apiKey, setApiKey, importNew, matchAll, progress } = useLibrary();
   const [key, setKey] = useState('');
   const [keyNote, setKeyNote] = useState<string>();
   const [text, setText] = useState('');
@@ -18,8 +19,8 @@ export function More({ open }: { open: Open }) {
 
   const preview = useMemo(() => {
     if (!text.trim()) return undefined;
-    const { entries: found, skipped } = parseNotes(text);
-    return { found, skipped, fresh: onlyNew(entries, found).length };
+    const { entries: found, lists: foundLists, skipped } = parseNotes(text);
+    return { found, foundLists, skipped, fresh: onlyNew(entries, found).length };
   }, [text, entries]);
 
   const unmatched = useMemo(() => {
@@ -32,6 +33,10 @@ export function More({ open }: { open: Open }) {
     }
     return [...groups.values()].sort((a, b) => b.count - a.count);
   }, [entries]);
+
+  // In the notes, something without a rating was usually a rewatch.
+  const unrated = useMemo(() => entries.filter((e) => e.list === 'watched' && e.rating === undefined && !e.rewatch), [entries]);
+  const [marked, setMarked] = useState<string>();
 
   const saveKey = async () => {
     setKeyNote('Checking');
@@ -47,7 +52,7 @@ export function More({ open }: { open: Open }) {
 
   const doExport = async () => {
     try {
-      await Share.share({ message: writeNotes(entries) });
+      await Share.share({ message: writeNotes(entries, lists) });
       setExportNote(undefined);
     } catch {
       setExportNote('Sharing is not available here.');
@@ -64,14 +69,15 @@ export function More({ open }: { open: Open }) {
           <T style={{ marginTop: 8 }}>
             {`${preview.fresh} to add` +
               (preview.found.length > preview.fresh ? `, ${preview.found.length - preview.fresh} already saved` : '') +
+              (preview.foundLists.length ? `, ${preview.foundLists.length} custom lists` : '') +
               (preview.skipped.length ? `, ${preview.skipped.length} lines left out` : '')}
           </T>
           {preview.skipped.slice(0, 8).map((s, i) => <T dim key={i} numberOfLines={1}>{s}</T>)}
           {preview.skipped.length > 8 && <T dim>{`and ${preview.skipped.length - 8} more`}</T>}
           <Action
-            title={`Add ${preview.fresh}`}
-            disabled={!preview.fresh}
-            onPress={() => { const n = importNew(preview.found); setText(''); setImportNote(`Added ${n}.`); }}
+            title={preview.foundLists.length ? 'Add these' : `Add ${preview.fresh}`}
+            disabled={!preview.fresh && !preview.foundLists.length}
+            onPress={() => { const n = importNew(preview.found, preview.foundLists); setText(''); setImportNote(`Added ${n}.`); }}
           />
         </>
       )}
@@ -81,6 +87,21 @@ export function More({ open }: { open: Open }) {
       <T>Your lists are saved only on this phone. Export now and then to keep a copy.</T>
       <Action title="Export as text" onPress={doExport} disabled={!entries.length} />
       {exportNote && <T dim>{exportNote}</T>}
+
+      {(!!unrated.length || marked) && (
+        <>
+          <Label>{`Rewatches ${REWATCH}`}</Label>
+          {marked ? <T>{marked}</T> : (
+            <>
+              <T>{`${unrated.length} watched titles have no rating. If those were rewatches, you can mark them all at once. You can still change each one.`}</T>
+              <Action
+                title={`Mark ${unrated.length} as rewatches`}
+                onPress={() => { setMarked(`Marked ${unrated.length}.`); markRewatches(unrated.map((e) => e.id)); }}
+              />
+            </>
+          )}
+        </>
+      )}
 
       <Label>TMDB key</Label>
       {apiKey ? (

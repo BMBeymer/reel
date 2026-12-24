@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import { expandYear, formatRating, parseShortDate, shelfOf, shortDate, whereText } from '../src/format.ts';
-import { onlyNew, parseNotes, writeNotes } from '../src/notes.ts';
+import { mergeLists, onlyNew, parseNotes, writeNotes } from '../src/notes.ts';
 import { pickService } from '../src/services.ts';
 import type { Entry, NewEntry } from '../src/types.ts';
 
@@ -59,13 +59,38 @@ test('importing twice adds nothing, and real repeats survive', () => {
   assert.equal(onlyNew(save(first), parseNotes(text).entries).length, 0);
 });
 
+test('rewatches, whole shows and custom lists survive an export', () => {
+  const entries = save([
+    { list: 'watched', kind: 'movie', title: 'Prisoners', year: 2013, watched: '2026-12-16', rewatch: true },
+    { list: 'watch', kind: 'tv', title: 'Beef', year: 2023, shelf: 'out' },
+  ]);
+  const lists = [{
+    id: 'a', name: 'Godzilla movies ranked', ranked: true,
+    items: [
+      { id: '1', kind: 'movie' as const, title: 'Godzilla Minus One', year: 2023, rewatch: true },
+      { id: '2', kind: 'tv' as const, title: 'Monarch' },
+      { id: '3', kind: 'movie' as const, title: 'Godzilla 1.0', year: 2024 },
+    ],
+  }];
+  const back = parseNotes(writeNotes(entries, lists, '2026-12-24'), 2026);
+  assert.deepEqual(back.skipped, []);
+  assert.deepEqual([back.entries[0].rewatch, back.entries[1].kind], [true, 'tv']);
+  let n = 0;
+  const merged = mergeLists([], back.lists, () => String(n++));
+  assert.deepEqual(merged[0].items.map((x) => [x.title, x.kind, !!x.rewatch]), [
+    ['Godzilla Minus One', 'movie', true], ['Monarch', 'tv', false], ['Godzilla 1.0', 'movie', false],
+  ]);
+  assert.equal(merged[0].ranked, true);
+  assert.equal(mergeLists(merged, back.lists, () => 'x')[0].items.length, 3);
+});
+
 // Optional: point NOTES_FILE at a real export to check that nothing is lost.
 const file = process.env.NOTES_FILE;
 test('a real list survives import and export', { skip: !file || !existsSync(file) }, () => {
   const { entries, skipped } = parseNotes(readFileSync(file!, 'utf8'), 2026);
   const w = entries.filter((e) => e.list === 'watched');
   console.log(w.length, 'watched,', entries.length - w.length, 'to watch, skipped:', skipped);
-  const again = parseNotes(writeNotes(save(entries), '2026-12-24'), 2026);
+  const again = parseNotes(writeNotes(save(entries), [], '2026-12-24'), 2026);
   const key = ({ shelf, ...e }: NewEntry) => JSON.stringify(Object.entries(e).sort());
   assert.deepEqual(again.entries.map(key).sort(), entries.map(key).sort());
   assert.deepEqual(again.skipped, []);

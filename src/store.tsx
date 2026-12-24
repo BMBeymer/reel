@@ -2,11 +2,15 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Platform } from 'react-native';
-import { onlyNew } from './notes';
+import type { Sort } from './filter';
+import { groupOf, sameTitle } from './format';
+import { mergeLists, onlyNew } from './notes';
 import { findExact, getService, getStatus } from './tmdb';
-import type { Entry, NewEntry } from './types';
+import type { CustomList, Entry, ImportedList, ListItem, NewEntry, NewItem } from './types';
 
 const ENTRIES = 'entries.v1';
+const LISTS = 'lists.v1';
+const SORTS = 'sorts.v1';
 const KEY = 'tmdb-key';
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -19,9 +23,35 @@ async function writeKey(key: string) {
 let counter = 0;
 const newId = () => `${Date.now().toString(36)}-${(counter++).toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 
-/** Movies are the same title when name and year agree; a show is one title across years. */
-export const groupOf = (e: Pick<Entry, 'kind' | 'title' | 'year'>) =>
-  `${e.kind}|${e.title.toLowerCase()}|${e.kind === 'movie' ? (e.year ?? '') : ''}`;
+export type Sorts = { watched: Sort; watch: Sort };
+const FIRST_SORTS: Sorts = { watched: { by: 'watched', desc: true }, watch: { by: 'mine', desc: false } };
+
+/** What the watched log says about a title: its latest rating and date. Shows get their average rating. */
+export type Facts = { rating?: number; watched?: string };
+
+function buildFacts(entries: Entry[]) {
+  const groups = new Map<string, Entry[]>();
+  for (const e of entries) {
+    if (e.list !== 'watched') continue;
+    for (const key of [groupOf(e), e.tmdb && `${e.kind}#${e.tmdb}`]) {
+      if (!key) continue;
+      const g = groups.get(key);
+      if (g) g.push(e);
+      else groups.set(key, [e]);
+    }
+  }
+  const facts = new Map<string, Facts>();
+  for (const [key, group] of groups) {
+    group.sort((a, b) => (b.watched ?? '').localeCompare(a.watched ?? '') || b.seq - a.seq);
+    const rated = group.filter((e) => e.rating !== undefined);
+    const average = rated.reduce((n, e) => n + e.rating!, 0) / rated.length;
+    facts.set(key, {
+      watched: group[0].watched,
+      rating: !rated.length ? undefined : group[0].kind === 'tv' ? Math.round(average * 2) / 2 : rated[0].rating,
+    });
+  }
+  return facts;
+}
 
 type Progress = { done: number; total: number };
 type Library = {
@@ -32,10 +62,21 @@ type Library = {
   progress?: Progress;
   setApiKey: (key: string) => Promise<void>;
   add: (items: NewEntry[]) => void;
-  importNew: (items: NewEntry[]) => number;
+  importNew: (items: NewEntry[], lists: ImportedList[]) => number;
   update: (id: string, item: NewEntry) => void;
   remove: (id: string) => void;
   link: (entry: Entry, tmdb: number) => Promise<void>;
+  /** Saves a hand-made order, given ids from top to bottom. */
+  arrange: (ids: string[]) => void;
+  markRewatches: (ids: string[]) => void;
+  sorts: Sorts;
+  setSort: (which: keyof Sorts, sort: Sort) => void;
+  lists: CustomList[];
+  createList: (name: string) => string;
+  updateList: (id: string, change: Partial<Omit<CustomList, 'id'>>) => void;
+  removeList: (id: string) => void;
+  addToList: (id: string, item: NewItem) => void;
+  factsOf: (item: Pick<ListItem, 'kind' | 'title' | 'year' | 'tmdb'>) => Facts;
   matchAll: () => Promise<{ matched: number; left: number }>;
 };
 
@@ -52,11 +93,14 @@ async function pool<T>(items: T[], work: (item: T) => Promise<void>) {
 
 export function LibraryProvider({ children }: { children: ReactNode }) {
   const [entries, setEntries] = useState<Entry[]>([]);
+  const [lists, setLists] = useState<CustomList[]>([]);
+  const [sorts, setSorts] = useState(FIRST_SORTS);
   const [apiKey, setKey] = useState('');
   const [ready, setReady] = useState(false);
   const [problem, setProblem] = useState<string>();
   const [progress, setProgress] = useState<Progress>();
   const current = useRef<Entry[]>([]);
+  const currentLists = useRef<CustomList[]>([]);
   const loaded = useRef(false);
   const writing = useRef(Promise.resolve());
 
@@ -65,26 +109,50 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       try {
         const raw = await AsyncStorage.getItem(ENTRIES);
         current.current = raw ? JSON.parse(raw) : [];
+        const rawLists = await AsyncStorage.getItem(LISTS);
+        currentLists.current = rawLists ? JSON.parse(rawLists) : [];
         setEntries(current.current);
+        setLists(currentLists.current);
         loaded.current = true;
       } catch {
         // Nothing is written after this, so whatever is stored stays as it is.
         setProblem('Your lists could not be opened. Nothing was changed. Close the app and open it again.');
+      }
+      try {
+        setSorts({ ...FIRST_SORTS, ...JSON.parse((await AsyncStorage.getItem(SORTS)) ?? '{}') });
+      } catch {
+        // Only a preference; the usual order is fine.
       }
       setKey((await readKey().catch(() => '')) || '');
       setReady(true);
     })();
   }, []);
 
-  const commit = useCallback((next: Entry[]) => {
-    if (!loaded.current) return;
-    current.current = next;
-    setEntries(next);
+  const write = useCallback((name: string, value: unknown) => {
     writing.current = writing.current
-      .then(() => AsyncStorage.setItem(ENTRIES, JSON.stringify(next)))
+      .then(() => AsyncStorage.setItem(name, JSON.stringify(value)))
       .then(() => setProblem(undefined))
       .catch(() => setProblem('Your last change could not be saved. Check that your phone has free space.'));
   }, []);
+
+  const commit = useCallback(
+    (next: Entry[]) => {
+      if (!loaded.current) return;
+      current.current = next;
+      setEntries(next);
+      write(ENTRIES, next);
+    },
+    [write],
+  );
+  const commitLists = useCallback(
+    (next: CustomList[]) => {
+      if (!loaded.current) return;
+      currentLists.current = next;
+      setLists(next);
+      write(LISTS, next);
+    },
+    [write],
+  );
 
   const add = useCallback(
     (items: NewEntry[]) => {
@@ -95,12 +163,13 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   );
 
   const importNew = useCallback(
-    (items: NewEntry[]) => {
+    (items: NewEntry[], incoming: ImportedList[]) => {
       const fresh = onlyNew(current.current, items);
       if (fresh.length) add(fresh);
+      if (incoming.length) commitLists(mergeLists(currentLists.current, incoming, newId));
       return fresh.length;
     },
-    [add],
+    [add, commitLists],
   );
 
   const patch = useCallback(
@@ -110,9 +179,76 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   );
 
   const update = useCallback(
-    (id: string, item: NewEntry) =>
-      commit(current.current.map((e) => (e.id === id ? { ...item, id, seq: e.seq } : e))),
-    [commit],
+    (id: string, item: NewEntry) => {
+      const old = current.current.find((e) => e.id === id);
+      commit(current.current.map((e) => (e.id === id ? { ...item, id, seq: e.seq } : e)));
+      // A corrected movie name or year carries over to custom lists.
+      if (old?.kind === 'movie' && item.kind === 'movie' && groupOf(old) !== groupOf(item)) {
+        commitLists(
+          currentLists.current.map((l) => ({
+            ...l,
+            items: l.items.map((x) => (sameTitle(x, old) ? { ...x, title: item.title, year: item.year } : x)),
+          })),
+        );
+      }
+    },
+    [commit, commitLists],
+  );
+  const arrange = useCallback(
+    (ids: string[]) => {
+      const place = new Map(ids.map((id, i) => [id, i]));
+      patch((e) => place.has(e.id), (e) => ({ pos: place.get(e.id) }));
+    },
+    [patch],
+  );
+  const markRewatches = useCallback(
+    (ids: string[]) => {
+      const chosen = new Set(ids);
+      patch((e) => chosen.has(e.id), () => ({ rewatch: true }));
+    },
+    [patch],
+  );
+  const setSort = useCallback(
+    (which: keyof Sorts, sort: Sort) =>
+      setSorts((old) => {
+        const next = { ...old, [which]: sort };
+        AsyncStorage.setItem(SORTS, JSON.stringify(next)).catch(() => {});
+        return next;
+      }),
+    [],
+  );
+
+  const createList = useCallback(
+    (name: string) => {
+      const id = newId();
+      commitLists([...currentLists.current, { id, name: name.trim(), ranked: /\brank/i.test(name), items: [] }]);
+      return id;
+    },
+    [commitLists],
+  );
+  const updateList = useCallback(
+    (id: string, change: Partial<Omit<CustomList, 'id'>>) =>
+      commitLists(currentLists.current.map((l) => (l.id === id ? { ...l, ...change } : l))),
+    [commitLists],
+  );
+  const removeList = useCallback(
+    (id: string) => commitLists(currentLists.current.filter((l) => l.id !== id)),
+    [commitLists],
+  );
+  const addToList = useCallback(
+    (id: string, item: NewItem) =>
+      commitLists(
+        currentLists.current.map((l) =>
+          l.id === id && !l.items.some((x) => sameTitle(x, item)) ? { ...l, items: [...l.items, { ...item, id: newId() }] } : l,
+        ),
+      ),
+    [commitLists],
+  );
+  const facts = useMemo(() => buildFacts(entries), [entries]);
+  const factsOf = useCallback(
+    (x: Pick<ListItem, 'kind' | 'title' | 'year' | 'tmdb'>): Facts =>
+      (x.tmdb && facts.get(`${x.kind}#${x.tmdb}`)) || facts.get(groupOf(x)) || {},
+    [facts],
   );
   const remove = useCallback((id: string) => commit(current.current.filter((e) => e.id !== id)), [commit]);
 
@@ -122,6 +258,12 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       const group = groupOf(entry);
       const inGroup = (e: Entry) => groupOf(e) === group;
       patch(inGroup, () => ({ tmdb, checked: undefined }));
+      const listed = (x: ListItem) => groupOf(x) === group && x.tmdb !== tmdb;
+      if (currentLists.current.some((l) => l.items.some(listed))) {
+        commitLists(
+          currentLists.current.map((l) => ({ ...l, items: l.items.map((x) => (listed(x) ? { ...x, tmdb } : x)) })),
+        );
+      }
       const service = await getService(apiKey, entry.kind, tmdb);
       patch((e) => inGroup(e) && e.list === 'watched', () => ({ service }));
       for (const e of current.current.filter((x) => inGroup(x) && x.list === 'watch')) {
@@ -129,7 +271,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         patch((x) => x.id === e.id, () => ({ ...status, checked: Date.now() }));
       }
     },
-    [apiKey, patch],
+    [apiKey, patch, commitLists],
   );
 
   const matchAll = useCallback(async () => {
@@ -174,8 +316,12 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const value = useMemo(
     () => ({
       ready, problem, entries, apiKey, progress, setApiKey, add, importNew, update, remove, link, matchAll,
+      arrange, markRewatches, sorts, setSort, lists,
+      createList, updateList, removeList, addToList, factsOf,
     }),
-    [ready, problem, entries, apiKey, progress, setApiKey, add, importNew, update, remove, link, matchAll],
+    [ready, problem, entries, apiKey, progress, setApiKey, add, importNew, update, remove, link, matchAll,
+      arrange, markRewatches, sorts, setSort, lists,
+      createList, updateList, removeList, addToList, factsOf],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

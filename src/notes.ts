@@ -1,14 +1,16 @@
-import { expandYear, formatRating, fullTitle, makeISO, shelfOf, shortYear, todayISO } from './format.ts';
+import { expandYear, formatRating, fullTitle, makeISO, REWATCH, sameTitle, shelfOf, shortYear, todayISO } from './format.ts';
 import { codeForService, serviceFromCode } from './services.ts';
-import type { Entry, NewEntry, Shelf } from './types.ts';
+import type { CustomList, Entry, ImportedList, NewEntry, NewItem, Shelf } from './types.ts';
 
-export type ParseResult = { entries: NewEntry[]; skipped: string[] };
+export type ParseResult = { entries: NewEntry[]; lists: ImportedList[]; skipped: string[] };
 
 /**
  * Reads the Notes list format:
  *   Hells Kitchen 24.12 (26)(2.5*)(1.5)   watched: year, rating, date
  *   Minions & Monsters (26)(PC)*          to watch: year, service, particularly interested
  *   Harry Potter 1.1 (26)(M)(12.25)       to watch: year, service, release date
+ * The app adds (↻) for a rewatch, (TV) for a show with no episode, and custom lists
+ * under "List: name" or "Ranked list: name".
  */
 export function parseNotes(text: string, now = new Date().getFullYear()): ParseResult {
   const entries: NewEntry[] = [];
@@ -16,33 +18,58 @@ export function parseNotes(text: string, now = new Date().getFullYear()): ParseR
   let list: 'watched' | 'watch' = 'watched';
   let shelf: Shelf = 'available';
   let year = now;
+  const lists: ImportedList[] = [];
+  let custom: ImportedList | undefined;
 
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.replace(/^\s*\d+\.(\s+|$)/, '').trim();
     if (!line || /^[=\s]+$/.test(line) || /^\d{4}$/.test(line)) continue;
 
+    const named = /^(ranked )?list:\s*(.+)$/i.exec(line);
+    if (named) {
+      custom = { name: named[2], ranked: !!named[1], items: [] };
+      lists.push(custom);
+      continue;
+    }
     const media = /^media\s+(\d{4})$/i.exec(line);
     if (media) {
       year = Number(media[1]);
+      custom = undefined;
       continue;
     }
     if (/^watched:?$/i.test(line)) {
       list = 'watched';
+      custom = undefined;
       continue;
     }
     const header = /^(to watch|coming soon|out\s*\/)[^()]*(\(available\))?\s*:?$/i.exec(line);
     if (header) {
       list = 'watch';
+      custom = undefined;
       shelf = /^to/i.test(line) ? 'available' : /^coming/i.test(line) ? 'soon' : 'out';
       continue;
     }
 
+    if (custom) {
+      const found = parseLine(line, 'watch', 'out', year, now, false);
+      if (found) custom.items.push(toItem(found));
+      else skipped.push(line);
+      continue;
+    }
     const entry = parseLine(line, list, shelf, year, now);
     if (entry) entries.push(entry);
     else skipped.push(line);
   }
-  return { entries, skipped };
+  return { entries, lists, skipped };
 }
+
+export const toItem = ({ kind, title, year, tmdb, rewatch }: NewEntry): NewItem => ({
+  kind,
+  title,
+  year,
+  ...(tmdb ? { tmdb } : {}),
+  ...(rewatch ? { rewatch } : {}),
+});
 
 function parseLine(
   line: string,
@@ -50,6 +77,7 @@ function parseLine(
   shelf: Shelf,
   listYear: number,
   now: number,
+  episodes = true,
 ): NewEntry | undefined {
   const entry: NewEntry = { list, kind: 'movie', title: '' };
   let rest = line;
@@ -74,6 +102,10 @@ function parseLine(
       date = [Number(day[1]), Number(day[2])];
     } else if (/^\d{2}$/.test(token) && entry.year === undefined) {
       entry.year = expandYear(Number(token), now);
+    } else if (token === REWATCH && !entry.rewatch) {
+      entry.rewatch = true;
+    } else if (token === 'TV' && entry.kind === 'movie') {
+      entry.kind = 'tv';
     } else if (serviceFromCode(token) && !entry.service) {
       entry.service = serviceFromCode(token);
     } else if (/^[A-Z]{2}$/.test(token) && !entry.region) {
@@ -81,7 +113,7 @@ function parseLine(
     } else break;
     rest = m[1];
   }
-  if (entry.year === undefined && !(date && entry.rating !== undefined)) return undefined;
+  if (entry.year === undefined && entry.kind !== 'tv' && !(date && entry.rating !== undefined)) return undefined;
 
   if (date) {
     const iso = makeISO(list === 'watched' ? listYear : (entry.year ?? listYear), ...date);
@@ -91,7 +123,7 @@ function parseLine(
   }
   if (list === 'watch') entry.shelf = shelf;
 
-  const episode = /^(.+?)\s+(\d{1,2})\.(\d{1,2})$/.exec(rest);
+  const episode = episodes && /^(.+?)\s+(\d{1,2})\.(\d{1,2})$/.exec(rest);
   // "M3GAN 2.0" is a title: there is no episode 0.
   if (episode && Number(episode[3]) > 0) {
     entry.kind = 'tv';
@@ -108,22 +140,23 @@ const tag = (s: string | undefined) => (s ? `(${s})` : '');
 const monthDay = (iso: string) => iso.split('-').slice(1).map(Number).join('.');
 
 function noteLine(e: Entry): string {
-  const year = e.year ? shortYear(e.year) : '';
+  const year = (e.kind === 'tv' && e.episode === undefined ? '(TV)' : '') + (e.year ? shortYear(e.year) : '');
+  const again = e.rewatch ? tag(REWATCH) : '';
   if (e.list === 'watched') {
     const rating = e.rating === undefined ? '' : tag(formatRating(e.rating));
-    return `${fullTitle(e)} ${tag(e.region)}${year}${rating}${e.watched ? tag(monthDay(e.watched)) : ''}`;
+    return `${fullTitle(e)} ${tag(e.region)}${year}${again}${rating}${e.watched ? tag(monthDay(e.watched)) : ''}`;
   }
   // The format has no year on a release date, so one that differs from (yy) is left out.
   const release = e.release && Number(e.release.slice(0, 4)) === e.year ? tag(monthDay(e.release)) : '';
   const service = tag(e.service && codeForService(e.service));
-  return `${fullTitle(e)} ${tag(e.region)}${year}${service}${release}${e.priority ? '*' : ''}`;
+  return `${fullTitle(e)} ${tag(e.region)}${year}${again}${service}${release}${e.priority ? '*' : ''}`;
 }
 
 export const byWatched = (a: Entry, b: Entry) =>
   (a.watched ?? '').localeCompare(b.watched ?? '') || a.seq - b.seq;
 
 /** Writes everything back out in the same format `parseNotes` reads. */
-export function writeNotes(entries: Entry[], today = todayISO()): string {
+export function writeNotes(entries: Entry[], lists: CustomList[] = [], today = todayISO()): string {
   const out: string[] = [];
   const watched = entries.filter((e) => e.list === 'watched').sort(byWatched);
   const years = [...new Set(watched.map((e) => e.watched?.slice(0, 4) ?? ''))];
@@ -144,6 +177,13 @@ export function writeNotes(entries: Entry[], today = todayISO()): string {
     const rows = watch.filter((e) => shelfOf(e, today) === shelf);
     if (rows.length) out.push(head, '=====', ...rows.map(noteLine), '');
   }
+  for (const l of lists) {
+    out.push(`${l.ranked ? 'Ranked list' : 'List'}: ${l.name}`, '=====');
+    l.items.forEach((x, i) =>
+      out.push(`${i + 1}. ${x.title} ${x.kind === 'tv' ? '(TV)' : ''}${x.year ? shortYear(x.year) : ''}${x.rewatch ? tag(REWATCH) : ''}`),
+    );
+    out.push('');
+  }
   return out.join('\n');
 }
 
@@ -159,4 +199,15 @@ export function onlyNew(existing: Entry[], incoming: NewEntry[]): NewEntry[] {
     if (left > 0) have.set(identity(e), left - 1);
     return left === 0;
   });
+}
+
+/** Adds imported lists to the ones there are. A list with the same name only gains what it lacks. */
+export function mergeLists(have: CustomList[], incoming: ImportedList[], newId: () => string): CustomList[] {
+  const next = have.map((l) => ({ ...l, items: [...l.items] }));
+  for (const l of incoming) {
+    let target = next.find((x) => x.name.toLowerCase() === l.name.toLowerCase());
+    if (!target) next.push((target = { id: newId(), name: l.name, ranked: l.ranked, items: [] }));
+    for (const x of l.items) if (!target.items.some((y) => sameTitle(x, y))) target.items.push({ ...x, id: newId() });
+  }
+  return next;
 }

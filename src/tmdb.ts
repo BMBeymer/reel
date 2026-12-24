@@ -1,3 +1,4 @@
+import { addDays, todayISO } from './format';
 import { pickService } from './services';
 import type { Entry } from './types';
 
@@ -65,17 +66,43 @@ const toTitles = (r: any, kind?: 'movie' | 'tv') =>
 
 export const checkKey = (key: string) => get(key, '/configuration');
 
-export const searchAll = async (key: string, query: string) =>
-  toTitles(await get(key, '/search/multi', { query, include_adult: 'false' }));
+export type Page = { rows: Title[]; more: boolean };
+
+const asPage = (r: any, kind?: 'movie' | 'tv'): Page => ({ rows: toTitles(r, kind), more: r.page < r.total_pages });
+
+export const searchAll = async (key: string, query: string, page: number) =>
+  asPage(await get(key, '/search/multi', { query, page: String(page), include_adult: 'false' }));
+
+/** Coming soon loads four weeks at a time, starting tomorrow. */
+const WEEKS = 4;
+const LAST_WINDOW = 26;
+export function soonWindow(page: number, today = todayISO()) {
+  const from = addDays(today, 1 + (page - 1) * WEEKS * 7);
+  return { from, to: addDays(from, WEEKS * 7 - 1) };
+}
+
+/** The best known movies and new shows in one four-week window, by date. */
+async function comingSoon(key: string, page: number): Promise<Page> {
+  const { from, to } = soonWindow(page);
+  const common = { sort_by: 'popularity.desc', include_adult: 'false' };
+  const movies = { ...common, 'primary_release_date.gte': from, 'primary_release_date.lte': to };
+  const shows = { ...common, 'first_air_date.gte': from, 'first_air_date.lte': to };
+  const [a, b, tv] = await Promise.all([
+    get(key, '/discover/movie', { ...movies, page: '1' }),
+    get(key, '/discover/movie', { ...movies, page: '2' }),
+    get(key, '/discover/tv', { ...shows, page: '1' }),
+  ]);
+  const rows = [...toTitles(a, 'movie'), ...toTitles(b, 'movie'), ...toTitles(tv, 'tv')];
+  rows.sort((x, y) => (x.release ?? '9').localeCompare(y.release ?? '9'));
+  return { rows, more: page < LAST_WINDOW };
+}
 
 export const FEEDS = {
-  Trending: (key: string) => get(key, '/trending/all/week').then((r) => toTitles(r)),
-  Theaters: (key: string) => get(key, '/movie/now_playing', { region: REGION }).then((r) => toTitles(r, 'movie')),
-  Soon: (key: string) =>
-    get(key, '/movie/upcoming', { region: REGION }).then((r) =>
-      toTitles(r, 'movie').sort((a, b) => (a.release ?? '9').localeCompare(b.release ?? '9')),
-    ),
-  TV: (key: string) => get(key, '/tv/on_the_air').then((r) => toTitles(r, 'tv')),
+  Trending: async (key: string, page: number) => asPage(await get(key, '/trending/all/week', { page: String(page) })),
+  Theaters: async (key: string, page: number) =>
+    asPage(await get(key, '/movie/now_playing', { region: REGION, page: String(page) }), 'movie'),
+  Soon: comingSoon,
+  TV: async (key: string, page: number) => asPage(await get(key, '/tv/on_the_air', { page: String(page) }), 'tv'),
 };
 export type Feed = keyof typeof FEEDS;
 
