@@ -2,15 +2,22 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 import { syncReleases, tellStreaming } from './alerts';
+import { backups, backUp, cloudReady, lastHere, readBackup } from './cloud';
+import type { Contents, Saved } from './backup';
 import type { Sort } from './filter';
-import { groupOf, sameTitle, todayISO } from './format';
+import { formerGroup, groupOf, sameTitle, servicesOf, todayISO } from './format';
 import { ENTRIES, readKey, writeKey } from './keys';
 import { mergeLists, onlyNew } from './notes';
-import { findExact, getService, getStatus } from './tmdb';
-import type { CustomList, Entry, ImportedList, ListItem, NewEntry, NewItem } from './types';
+import { findExact, getServices, getStatus, getTitle } from './tmdb';
+import type { CustomList, Entry, ImportedList, ListItem, NewEntry, NewItem, Profile } from './types';
 
 const LISTS = 'lists.v1';
 const SORTS = 'sorts.v1';
+const PROFILE = 'profile.v1';
+const HIDDEN = 'shows.hidden.v1';
+/** What Pick for me remembered before there was a profile. */
+const OLD_CHOICES = 'random.v1';
+const NO_PROFILE: Profile = { name: '', icon: '', services: [] };
 const DAY = 24 * 60 * 60 * 1000;
 
 let counter = 0;
@@ -58,7 +65,7 @@ type Library = {
   importNew: (items: NewEntry[], lists: ImportedList[]) => number;
   update: (id: string, item: NewEntry) => void;
   remove: (id: string) => void;
-  link: (entry: Entry, tmdb: number) => Promise<void>;
+  link: (entry: Entry, tmdb: number, title: string) => Promise<void>;
   /** Saves a hand-made order, given ids from top to bottom. */
   arrange: (ids: string[]) => void;
   markRewatches: (ids: string[]) => void;
@@ -74,7 +81,19 @@ type Library = {
   removeList: (id: string) => void;
   addToList: (id: string, item: NewItem) => void;
   factsOf: (item: Pick<ListItem, 'kind' | 'title' | 'year' | 'tmdb'>) => Facts;
-  matchAll: () => Promise<{ matched: number; left: number }>;
+  matchAll: () => Promise<{ matched: number; renamed: number; left: number }>;
+  /** True for something on the to watch list marked as particularly interested. */
+  isInterested: (item: Pick<ListItem, 'kind' | 'title' | 'year' | 'tmdb'>) => boolean;
+  profile: Profile;
+  setProfile: (change: Partial<Profile>) => void;
+  /** Shows left out of next episodes, by `groupOf`. */
+  hidden: string[];
+  setHidden: (keys: string[]) => void;
+  cloud: boolean;
+  lastBackup?: Saved;
+  listCloud: () => Saved[];
+  backUpNow: () => Promise<void>;
+  restore: (key: string) => Promise<void>;
 };
 
 const Context = createContext<Library | null>(null);
@@ -95,6 +114,10 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const [tick, setTick] = useState(0);
   const refreshing = useRef(false);
   const [sorts, setSorts] = useState(FIRST_SORTS);
+  const [profile, setProfileState] = useState(NO_PROFILE);
+  const [hidden, setHiddenState] = useState<string[]>([]);
+  const [cloud, setCloud] = useState(false);
+  const [lastBackup, setLastBackup] = useState<Saved>();
   const [apiKey, setKey] = useState('');
   const [ready, setReady] = useState(false);
   const [problem, setProblem] = useState<string>();
@@ -122,6 +145,14 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         setSorts({ ...FIRST_SORTS, ...JSON.parse((await AsyncStorage.getItem(SORTS)) ?? '{}') });
       } catch {
         // Only a preference; the usual order is fine.
+      }
+      try {
+        const raw = await AsyncStorage.getItem(PROFILE);
+        const services = raw ? [] : JSON.parse((await AsyncStorage.getItem(OLD_CHOICES)) ?? '[]');
+        setProfileState({ ...NO_PROFILE, services, ...JSON.parse(raw ?? '{}') });
+        setHiddenState(JSON.parse((await AsyncStorage.getItem(HIDDEN)) ?? '[]'));
+      } catch {
+        // Preferences only. They can be chosen again.
       }
       setKey(await readKey().catch(() => ''));
       setReady(true);
@@ -252,21 +283,32 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   );
   const remove = useCallback((id: string) => commit(current.current.filter((e) => e.id !== id)), [commit]);
 
-  /** Links every entry of the same title, then fills in service and release date. */
+  /** Uses TMDB's title, and remembers the old one. */
+  const rename = (title: string) => (e: { title: string; was?: string }) => ({
+    title,
+    was: e.was ?? (e.title === title ? undefined : e.title),
+  });
+
+  /** Links every entry of the same title and names them as TMDB does, then fills in services and dates. */
   const link = useCallback(
-    async (entry: Entry, tmdb: number) => {
+    async (entry: Entry, tmdb: number, title: string) => {
       const group = groupOf(entry);
       const inGroup = (e: Entry) => groupOf(e) === group;
-      patch(inGroup, () => ({ tmdb, checked: undefined }));
-      const listed = (x: ListItem) => groupOf(x) === group && x.tmdb !== tmdb;
+      const ids = new Set(current.current.filter(inGroup).map((e) => e.id));
+      patch(inGroup, (e) => ({ ...rename(title)(e), tmdb, titled: true, checked: undefined }));
+      const listed = (x: ListItem) => groupOf(x) === group;
       if (currentLists.current.some((l) => l.items.some(listed))) {
         commitLists(
-          currentLists.current.map((l) => ({ ...l, items: l.items.map((x) => (listed(x) ? { ...x, tmdb } : x)) })),
+          currentLists.current.map((l) => ({
+            ...l,
+            items: l.items.map((x) => (listed(x) ? { ...x, ...rename(title)(x), tmdb } : x)),
+          })),
         );
       }
-      const service = await getService(apiKey, entry.kind, tmdb);
-      patch((e) => inGroup(e) && e.list === 'watched', () => ({ service }));
-      for (const e of current.current.filter((x) => inGroup(x) && x.list === 'watch')) {
+      const mine = (e: Entry) => ids.has(e.id) && e.tmdb === tmdb;
+      const services = await getServices(apiKey, entry.kind, tmdb);
+      patch((e) => mine(e) && e.list === 'watched', () => ({ service: services[0], services }));
+      for (const e of current.current.filter((x) => mine(x) && x.list === 'watch')) {
         const status = await getStatus(apiKey, e);
         patch((x) => x.id === e.id, () => ({ ...status, checked: Date.now() }));
       }
@@ -276,25 +318,49 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
 
   const matchAll = useCallback(async () => {
     const groups = new Map<string, Entry>();
-    for (const e of current.current) if (!e.tmdb) groups.set(groupOf(e), e);
-    const total = groups.size;
+    // Titles matched before the app took TMDB's names, or by an older build.
+    const untitled = new Map<string, Entry>();
+    const known = new Map<string, Entry>();
+    for (const e of current.current) {
+      if (!e.tmdb) groups.set(groupOf(e), e);
+      else if (!e.titled) untitled.set(`${e.kind}#${e.tmdb}`, e);
+      const former = e.tmdb && formerGroup(e);
+      if (former) known.set(former, e);
+    }
+    const total = groups.size + untitled.size;
     let done = 0;
     let matched = 0;
+    let renamed = 0;
     setProgress({ done, total });
+    const step = () => setProgress({ done: ++done, total });
     try {
-      await pool([...groups.values()], async (e) => {
-        const id = await findExact(apiKey, e);
-        if (id) {
-          await link(e, id);
+      await pool([...untitled.values()], async (e) => {
+        const title = (await getTitle(apiKey, e.kind, e.tmdb!)) ?? e.title;
+        const same = (x: { kind: string; tmdb?: number }) => x.kind === e.kind && x.tmdb === e.tmdb;
+        if (current.current.some((x) => same(x) && !x.titled && x.title !== title)) renamed++;
+        patch((x) => same(x) && !x.titled, (x) => ({ ...rename(title)(x), titled: true }));
+        if (currentLists.current.some((l) => l.items.some((x) => same(x) && x.title !== title))) {
+          commitLists(
+            currentLists.current.map((l) => ({ ...l, items: l.items.map((x) => (same(x) ? { ...x, ...rename(title)(x) } : x)) })),
+          );
+        }
+        step();
+      });
+      await pool([...groups.entries()], async ([group, e]) => {
+        // A short name that was matched by hand before means the same thing now.
+        const before = known.get(group);
+        const found = before ? { id: before.tmdb!, title: before.title } : await findExact(apiKey, e);
+        if (found) {
+          await link(e, found.id, found.title);
           matched++;
         }
-        setProgress({ done: ++done, total });
+        step();
       });
     } finally {
       setProgress(undefined);
     }
-    return { matched, left: total - matched };
-  }, [apiKey, link]);
+    return { matched, renamed, left: groups.size - matched };
+  }, [apiKey, link, patch, commitLists]);
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
@@ -316,14 +382,14 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!ready || !apiKey || refreshing.current) return;
     const stale = current.current.filter(
-      (e) => e.list === 'watch' && e.tmdb && Date.now() - (e.checked ?? 0) > DAY,
+      (e) => e.list === 'watch' && e.tmdb && (!e.services || Date.now() - (e.checked ?? 0) > DAY),
     );
     const found: { entry: Entry; service: string }[] = [];
     refreshing.current = true;
     pool(stale, async (e) => {
       const status = await getStatus(apiKey, e, true);
       patch((x) => x.id === e.id && x.tmdb === e.tmdb, () => ({ ...status, checked: Date.now() }));
-      if (e.priority && e.checked && !e.service && status.service) found.push({ entry: e, service: status.service });
+      if (e.priority && e.checked && !servicesOf(e).length && status.service) found.push({ entry: e, service: status.service });
     })
       .catch(() => {}) // Offline: the saved details stay, and it tries again next time.
       .then(() => tellStreaming(found))
@@ -332,6 +398,75 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         refreshing.current = false;
       });
   }, [ready, apiKey, patch, tick]);
+
+  const interested = useMemo(() => entries.filter((e) => e.list === 'watch' && e.priority), [entries]);
+  const isInterested = useCallback(
+    (x: Pick<ListItem, 'kind' | 'title' | 'year' | 'tmdb'>) => interested.some((e) => sameTitle(e, x)),
+    [interested],
+  );
+
+  const setProfile = useCallback((change: Partial<Profile>) => {
+    setProfileState((old) => {
+      const next = { ...old, ...change };
+      AsyncStorage.setItem(PROFILE, JSON.stringify(next)).catch(() => {});
+      return next;
+    });
+  }, []);
+  const setHidden = useCallback((keys: string[]) => {
+    setHiddenState(keys);
+    AsyncStorage.setItem(HIDDEN, JSON.stringify(keys)).catch(() => {});
+  }, []);
+
+  // The TMDB key is left out: it stays in this phone's keychain.
+  const contents = useRef<Contents>({ entries: [], lists: [] });
+  contents.current = { entries, lists, sorts, profile, hidden };
+  const listCloud = useCallback(() => backups(), []);
+  const backUpNow = useCallback(async () => {
+    if (!loaded.current) throw new Error('Your lists are not open yet.');
+    const saved = await backUp(contents.current);
+    if (saved) setLastBackup(saved);
+  }, []);
+  useEffect(() => {
+    if (!ready) return;
+    setCloud(cloudReady());
+    lastHere().then((b) => b && setLastBackup(b), () => {});
+  }, [ready, tick]);
+  // A few seconds after the last change, or right away when the app is put aside.
+  const waiting = useRef(false);
+  useEffect(() => {
+    if (!ready || !loaded.current) return;
+    waiting.current = true;
+    const run = () => {
+      if (!waiting.current) return;
+      waiting.current = false;
+      backUpNow().catch(() => {});
+    };
+    const timer = setTimeout(run, 5000);
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') run();
+    });
+    return () => {
+      clearTimeout(timer);
+      sub.remove();
+    };
+  }, [ready, entries, lists, sorts, profile, hidden, backUpNow]);
+
+  const restore = useCallback(
+    async (key: string) => {
+      const saved = readBackup(key);
+      await backUp(contents.current, true);
+      loaded.current = true;
+      commit(saved.entries as Entry[]);
+      commitLists(saved.lists as CustomList[]);
+      if (saved.sorts) {
+        setSorts({ ...FIRST_SORTS, ...(saved.sorts as Sorts) });
+        AsyncStorage.setItem(SORTS, JSON.stringify(saved.sorts)).catch(() => {});
+      }
+      if (saved.profile) setProfile(saved.profile as Profile);
+      if (Array.isArray(saved.hidden)) setHidden(saved.hidden);
+    },
+    [commit, commitLists, setProfile, setHidden],
+  );
 
   const setApiKey = useCallback(async (key: string) => {
     await writeKey(key);
@@ -342,11 +477,11 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     () => ({
       ready, problem, entries, apiKey, progress, setApiKey, add, importNew, update, remove, link, matchAll,
       arrange, markRewatches, today, tick, sorts, setSort, lists,
-      createList, updateList, removeList, addToList, factsOf,
+      createList, updateList, removeList, addToList, isInterested, profile, setProfile, hidden, setHidden, cloud, lastBackup, listCloud, backUpNow, restore, factsOf,
     }),
     [ready, problem, entries, apiKey, progress, setApiKey, add, importNew, update, remove, link, matchAll,
       arrange, markRewatches, today, tick, sorts, setSort, lists,
-      createList, updateList, removeList, addToList, factsOf],
+      createList, updateList, removeList, addToList, isInterested, profile, setProfile, hidden, setHidden, cloud, lastBackup, listCloud, backUpNow, restore, factsOf],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

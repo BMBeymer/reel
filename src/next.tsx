@@ -1,24 +1,25 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { SectionList, View } from 'react-native';
-import { groupOf, shortDate, todayISO } from './format';
+import { bestService, formerGroup, groupOf, servicesOf, shortDate, todayISO } from './format';
 import { Empty, ToWatch, type TabProps } from './lists';
 import { followed, nextUp, type Followed, type NextUp, type ShowInfo } from './shows';
 import { pool, useLibrary } from './store';
 import { getShowInfo } from './tmdb';
+import type { Entry } from './types';
 import { Choices, DATE, Heads, Label, Press, Row, T, WHERE } from './ui';
 
-const SHOWS = 'shows.v1';
-const HIDDEN = 'shows.hidden.v1';
+const SHOWS = 'shows.v2';
 const FRESH = 12 * 60 * 60 * 1000;
+
+const isHidden = (hidden: string[], e: Entry) => hidden.includes(groupOf(e)) || hidden.includes(formerGroup(e) ?? '-');
 
 type Infos = Record<string, ShowInfo>;
 type Item = { show: Followed; next: NextUp; info?: ShowInfo; hidden: boolean };
 
 function NextEpisodes({ open }: TabProps) {
-  const { entries, apiKey, today, tick } = useLibrary();
+  const { entries, apiKey, today, tick, hidden, setHidden, profile } = useLibrary();
   const [infos, setInfos] = useState<Infos>();
-  const [hidden, setHidden] = useState<string[]>([]);
   const [hiding, setHiding] = useState(false);
   const [showDone, setShowDone] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -31,10 +32,8 @@ function NextEpisodes({ open }: TabProps) {
 
   useEffect(() => {
     (async () => {
-      const [saved, off] = await Promise.all([AsyncStorage.getItem(SHOWS), AsyncStorage.getItem(HIDDEN)]).catch(() => [null, null]);
       try {
-        setHidden(JSON.parse(off ?? '[]'));
-        setInfos(JSON.parse(saved ?? '{}'));
+        setInfos(JSON.parse((await AsyncStorage.getItem(SHOWS)) ?? '{}'));
       } catch {
         setInfos({}); // Only a copy of what TMDB said; it is fetched again.
       }
@@ -68,17 +67,15 @@ function NextEpisodes({ open }: TabProps) {
     });
   }, [loaded, ids, apiKey, tick, busy]);
 
-  const toggle = (key: string) => {
-    const next = hidden.includes(key) ? hidden.filter((x) => x !== key) : [...hidden, key];
-    setHidden(next);
-    AsyncStorage.setItem(HIDDEN, JSON.stringify(next)).catch(() => {});
-  };
+  // A show hidden under its old name stays hidden after TMDB's name is used.
+  const toggle = (e: Entry) =>
+    setHidden(isHidden(hidden, e) ? hidden.filter((x) => x !== groupOf(e) && x !== formerGroup(e)) : [...hidden, groupOf(e)]);
 
   const sections = useMemo(() => {
     const items: Item[] = shows
       .map((show) => {
         const info = show.entry.tmdb ? infos?.[show.entry.tmdb] : undefined;
-        return { show, info, next: nextUp(show, info, today), hidden: hidden.includes(groupOf(show.entry)) };
+        return { show, info, next: nextUp(show, info, today), hidden: isHidden(hidden, show.entry) };
       })
       // A matched show that has not been looked up yet would only be a guess.
       .filter((x) => (hiding || !x.hidden) && (x.info || !x.show.entry.tmdb));
@@ -95,14 +92,14 @@ function NextEpisodes({ open }: TabProps) {
 
   const press = ({ show, next, info }: Item) => {
     const e = show.entry;
-    if (hiding) return toggle(groupOf(e));
+    if (hiding) return toggle(e);
     if (next.state === 'unmatched' && apiKey) return open({ type: 'link', entry: e });
     if (next.state === 'ready' || next.state === 'unmatched') {
       return open({
         type: 'entry',
         entry: {
           list: 'watched', kind: 'tv', title: e.title, season: next.season, episode: next.episode, watched: todayISO(),
-          year: next.season === show.season ? e.year : undefined, tmdb: e.tmdb, service: info?.service ?? e.service, rating: e.rating,
+          year: next.season === show.season ? e.year : undefined, tmdb: e.tmdb, titled: e.titled, was: e.was, service: info?.services[0] ?? e.service, services: info?.services ?? e.services, rating: e.rating,
         },
       });
     }
@@ -114,7 +111,7 @@ function NextEpisodes({ open }: TabProps) {
       sections={sections}
       keyExtractor={(x) => x.show.key}
       stickySectionHeadersEnabled={false}
-      contentContainerStyle={{ paddingBottom: 24 }}
+      contentContainerStyle={{ paddingBottom: 48 }}
       ListHeaderComponent={
         <View>
           <View style={{ paddingHorizontal: 16, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -137,7 +134,7 @@ function NextEpisodes({ open }: TabProps) {
       renderItem={({ item: x }) => (
         <Row
           title={x.show.entry.title + (x.next.state === 'done' ? '' : ` ${x.next.season}.${x.next.episode}`) + (x.hidden ? '  (hidden)' : '')}
-          cells={[{ text: x.show.watched ? shortDate(x.show.watched) : '', width: DATE }, { text: whereNext(x), width: WHERE }]}
+          cells={[{ text: x.show.watched ? shortDate(x.show.watched) : '', width: DATE }, { text: whereNext(x, profile.services), width: WHERE }]}
           onPress={() => press(x)}
         />
       )}
@@ -147,10 +144,10 @@ function NextEpisodes({ open }: TabProps) {
 
 const dateOf = (x: Item) => ('release' in x.next && x.next.release) || '9';
 
-function whereNext({ next, info, show }: Item): string {
+function whereNext({ next, info, show }: Item, mine: string[]): string {
   if (next.state === 'done') return next.ended ? 'Finished' : 'No date yet';
   if (next.state === 'soon') return next.release ? shortDate(next.release) : 'No date yet';
-  return info?.service ?? show.entry.service ?? '';
+  return bestService(info?.services ?? servicesOf(show.entry), mine) ?? '';
 }
 
 const VIEWS = ['Titles', 'Next episodes'] as const;

@@ -1,6 +1,6 @@
 import { View } from 'react-native';
 import { badBound, countFilters, NO_FILTER, NOT_RATED, type Filter } from './filter';
-import { formatRating, RATINGS } from './format';
+import { starText, RATINGS } from './format';
 import { Action, Field, Label, Press, T, Toggles } from './ui';
 
 export function FilterButton({ filter, shown, onPress }: { filter: Filter; shown: boolean; onPress: () => void }) {
@@ -47,7 +47,7 @@ export function FilterPanel({ filter: f, onChange, services, watched }: {
       {watched && (
         <>
           <Label>Rating, any of</Label>
-          <Toggles options={[...RATINGS.map(formatRating), NOT_RATED]} value={f.ratings} onChange={(ratings) => set({ ratings })} />
+          <Toggles options={[...RATINGS.map(starText), NOT_RATED]} value={f.ratings} onChange={(ratings) => set({ ratings })} />
           <Range name="Watch date" from={f.watchedFrom} to={f.watchedTo} onFrom={(watchedFrom) => set({ watchedFrom })} onTo={(watchedTo) => set({ watchedTo })} />
         </>
       )}

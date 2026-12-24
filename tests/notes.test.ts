@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import { expandYear, formatRating, parseShortDate, shelfOf, shortDate, whereText } from '../src/format.ts';
 import { mergeLists, onlyNew, parseNotes, writeNotes } from '../src/notes.ts';
-import { pickService } from '../src/services.ts';
+import { shortServices } from '../src/services.ts';
 import type { Entry, NewEntry } from '../src/types.ts';
 
 const save = (list: NewEntry[]): Entry[] => list.map((e, i) => ({ ...e, id: String(i), seq: i }));
@@ -49,7 +49,7 @@ test('formatting', () => {
   assert.equal(parseShortDate('12/22/25'), '2025-12-22');
   assert.equal(parseShortDate('2.30', 2026), undefined);
   assert.deepEqual([expandYear(27, 2026), expandYear(77, 2026)], [2027, 1977]);
-  assert.equal(pickService(['Amazon Prime Video with Ads', 'Netflix Standard with Ads']), 'Netflix');
+  assert.deepEqual(shortServices(['Amazon Prime Video with Ads', 'Amazon Prime Video', 'Netflix', 'Sundance Now Amazon Channel']), ['Netflix', 'Prime', 'Sundance Now']);
 });
 
 test('importing twice adds nothing, and real repeats survive', () => {

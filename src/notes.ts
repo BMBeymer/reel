@@ -1,6 +1,9 @@
-import { expandYear, formatRating, fullTitle, makeISO, REWATCH, sameTitle, shelfOf, shortYear, todayISO } from './format.ts';
+import { expandYear, formatRating, formerGroup, fullTitle, groupOf, makeISO, REWATCH, sameTitle, servicesOf, shelfOf, shortYear, todayISO } from './format.ts';
 import { codeForService, serviceFromCode } from './services.ts';
 import type { CustomList, Entry, ImportedList, NewEntry, NewItem, Shelf } from './types.ts';
+
+/** The arrow in exports from before it was turned around. */
+const OLD_REWATCH = '↻';
 
 export type ParseResult = { entries: NewEntry[]; lists: ImportedList[]; skipped: string[] };
 
@@ -95,6 +98,7 @@ function parseLine(
   }
 
   let date: [number, number] | undefined;
+  const services: string[] = [];
   // Take the (..) groups off the end, one at a time, until one is not ours.
   for (;;) {
     const m = /^(.*?)\s*\(?([^()]+)\)$/.exec(rest);
@@ -110,12 +114,12 @@ function parseLine(
       date = [Number(day[1]), Number(day[2])];
     } else if (/^\d{2}$/.test(token) && entry.year === undefined) {
       entry.year = expandYear(Number(token), now);
-    } else if (token === REWATCH && !entry.rewatch) {
+    } else if ((token === REWATCH || token === OLD_REWATCH) && !entry.rewatch) {
       entry.rewatch = true;
     } else if (token === 'TV' && entry.kind === 'movie') {
       entry.kind = 'tv';
-    } else if (serviceFromCode(token) && !entry.service) {
-      entry.service = serviceFromCode(token);
+    } else if (serviceFromCode(token)) {
+      services.unshift(serviceFromCode(token)!);
     } else if (/^[A-Z]{2}$/.test(token) && !entry.region) {
       entry.region = token;
     } else break;
@@ -130,6 +134,8 @@ function parseLine(
     else entry.release = iso;
   }
   if (list === 'watch') entry.shelf = shelf;
+  if (services.length) entry.service = services[0];
+  if (services.length > 1) entry.services = services;
 
   const episode = episodes && /^(.+?)\s+(\d{1,2})\.(\d{1,2})$/.exec(rest);
   // "M3GAN 2.0" is a title: there is no episode 0.
@@ -159,7 +165,7 @@ function titleLine(e: Entry): string {
   }
   // The format has no year on a release date, so one that differs from (yy) is left out.
   const release = e.release && Number(e.release.slice(0, 4)) === e.year ? tag(monthDay(e.release)) : '';
-  const service = tag(e.service && codeForService(e.service));
+  const service = servicesOf(e).map((s) => tag(codeForService(s))).join('');
   return `${fullTitle(e)} ${tag(e.region)}${year}${again}${service}${release}${e.priority ? '*' : ''}`;
 }
 
@@ -198,17 +204,23 @@ export function writeNotes(entries: Entry[], lists: CustomList[] = [], today = t
   return out.join('\n');
 }
 
-const identity = (e: NewEntry) =>
-  [e.list, fullTitle(e).toLowerCase(), e.year ?? '', e.watched ?? ''].join('|');
+const identity = (e: NewEntry, title = e.title) =>
+  [e.list, fullTitle({ ...e, title }).toLowerCase(), e.year ?? '', e.watched ?? ''].join('|');
 
-/** Drops what is already saved, but keeps repeats that are in the notes themselves. */
+/**
+ * Drops what is already saved, but keeps repeats that are in the notes themselves. Something
+ * renamed from TMDB still counts as saved when the notes have its old name.
+ */
 export function onlyNew(existing: Entry[], incoming: NewEntry[]): NewEntry[] {
-  const have = new Map<string, number>();
-  for (const e of existing) have.set(identity(e), (have.get(identity(e)) ?? 0) + 1);
+  const have = new Map<string, Entry[]>();
+  for (const e of existing) {
+    for (const key of new Set([identity(e), identity(e, e.was ?? e.title)])) have.set(key, [...(have.get(key) ?? []), e]);
+  }
+  const used = new Set<string>();
   return incoming.filter((e) => {
-    const left = have.get(identity(e)) ?? 0;
-    if (left > 0) have.set(identity(e), left - 1);
-    return left === 0;
+    const match = have.get(identity(e))?.find((x) => !used.has(x.id));
+    if (match) used.add(match.id);
+    return !match;
   });
 }
 
@@ -218,7 +230,7 @@ export function mergeLists(have: CustomList[], incoming: ImportedList[], newId: 
   for (const l of incoming) {
     let target = next.find((x) => x.name.toLowerCase() === l.name.toLowerCase());
     if (!target) next.push((target = { id: newId(), name: l.name, ranked: l.ranked, items: [] }));
-    for (const x of l.items) if (!target.items.some((y) => sameTitle(x, y))) target.items.push({ ...x, id: newId() });
+    for (const x of l.items) if (!target.items.some((y) => sameTitle(x, y) || groupOf(x) === formerGroup(y))) target.items.push({ ...x, id: newId() });
   }
   return next;
 }

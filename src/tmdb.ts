@@ -1,5 +1,5 @@
 import { addDays, todayISO } from './format';
-import { pickService } from './services';
+import { shortServices } from './services';
 import type { ShowInfo } from './shows';
 import type { Entry } from './types';
 
@@ -18,7 +18,6 @@ export type Details = Title & {
   tagline?: string;
   runtime?: number;
   genres: string[];
-  service?: string;
   services: string[];
   cast: string[];
   seasons: { number: number; episodes: number }[];
@@ -26,6 +25,7 @@ export type Details = Title & {
 export type Episode = { number: number; name: string; release?: string };
 
 export class TmdbError extends Error {}
+class NotFound extends TmdbError {}
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -47,7 +47,7 @@ async function get(key: string, path: string, params: Record<string, string> = {
     return get(key, path, params, tries - 1);
   }
   if (res.status === 401) throw new TmdbError('TMDB did not accept the key.');
-  if (res.status === 404) throw new TmdbError('TMDB has no page for this.');
+  if (res.status === 404) throw new NotFound('TMDB has no page for this.');
   if (!res.ok) throw new TmdbError(`TMDB had a problem (${res.status}). Try again later.`);
   return res.json();
 }
@@ -63,7 +63,7 @@ function toTitle(r: any, kind?: 'movie' | 'tv'): Title | undefined {
   };
 }
 const toTitles = (r: any, kind?: 'movie' | 'tv') =>
-  (r.results as any[]).map((x) => toTitle(x, kind)).filter((x): x is Title => !!x);
+  (r.results as any[]).map((x) => toTitle(x, kind)).filter((x): x is Title => !!x?.title);
 
 export const checkKey = (key: string) => get(key, '/configuration');
 
@@ -110,17 +110,17 @@ export type Feed = keyof typeof FEEDS;
 function providers(r: any): string[] {
   const here = r?.results?.[REGION] ?? {};
   const list = [...(here.flatrate ?? []), ...(here.free ?? []), ...(here.ads ?? [])];
-  return [...new Set(list.map((p: any) => p.provider_name as string))];
+  return shortServices(list.map((p: any) => p.provider_name as string));
 }
 
-const serviceCache = new Map<string, Promise<string | undefined>>();
+const serviceCache = new Map<string, Promise<string[]>>();
 
 /** `fresh` asks again instead of using the answer from earlier. */
-export function getService(key: string, kind: 'movie' | 'tv', id: number, fresh = false): Promise<string | undefined> {
+export function getServices(key: string, kind: 'movie' | 'tv', id: number, fresh = false): Promise<string[]> {
   const name = `${kind}/${id}`;
   let hit = fresh ? undefined : serviceCache.get(name);
   if (!hit) {
-    hit = get(key, `/${name}/watch/providers`).then((r) => pickService(providers(r)));
+    hit = get(key, `/${name}/watch/providers`).then(providers);
     hit.catch(() => serviceCache.delete(name));
     serviceCache.set(name, hit);
   }
@@ -129,14 +129,12 @@ export function getService(key: string, kind: 'movie' | 'tv', id: number, fresh 
 
 export async function getDetails(key: string, kind: 'movie' | 'tv', id: number): Promise<Details> {
   const r = await get(key, `/${kind}/${id}`, { append_to_response: 'credits,watch/providers' });
-  const services = providers(r['watch/providers']);
   return {
     ...toTitle(r, kind)!,
     overview: r.overview ?? '',
     runtime: r.runtime || undefined,
     genres: (r.genres ?? []).map((g: any) => g.name),
-    service: pickService(services),
-    services,
+    services: providers(r['watch/providers']),
     cast: (r.credits?.cast ?? []).slice(0, 6).map((c: any) => c.name),
     seasons: (r.seasons ?? [])
       .filter((s: any) => s.season_number > 0)
@@ -156,7 +154,7 @@ export async function getShowInfo(key: string, id: number): Promise<ShowInfo> {
       .map((s: any) => ({ number: s.season_number, episodes: s.episode_count })),
     last: toSpot(r.last_episode_to_air),
     next: next && { ...next, release: r.next_episode_to_air.air_date || undefined },
-    service: pickService(providers(r['watch/providers'])),
+    services: providers(r['watch/providers']),
     ended: r.status === 'Ended' || r.status === 'Canceled',
   };
 }
@@ -171,14 +169,25 @@ export async function getSeason(key: string, id: number, season: number): Promis
 }
 
 /** Current release date and service for something on a list. */
-export async function getStatus(key: string, e: Entry, fresh = false): Promise<Pick<Entry, 'release' | 'service'>> {
+export async function getStatus(key: string, e: Entry, fresh = false): Promise<Pick<Entry, 'release' | 'service' | 'services'>> {
   const id = e.tmdb!;
-  const service = await getService(key, e.kind, id, fresh);
+  const services = await getServices(key, e.kind, id, fresh);
+  const service = services[0];
   if (e.kind === 'tv' && e.season !== undefined) {
     const episodes = await getSeason(key, id, e.season).catch(() => []);
-    return { service, release: episodes.find((x) => x.number === e.episode)?.release };
+    return { service, services, release: episodes.find((x) => x.number === e.episode)?.release };
   }
-  return { service, release: toTitle(await get(key, `/${e.kind}/${id}`), e.kind)?.release };
+  return { service, services, release: toTitle(await get(key, `/${e.kind}/${id}`), e.kind)?.release };
+}
+
+/** Missing when TMDB has taken the page away or left the name out. */
+export async function getTitle(key: string, kind: 'movie' | 'tv', id: number): Promise<string | undefined> {
+  try {
+    return toTitle(await get(key, `/${kind}/${id}`), kind)?.title || undefined;
+  } catch (e) {
+    if (e instanceof NotFound) return undefined;
+    throw e;
+  }
 }
 
 const plain = (s: string) =>
@@ -192,17 +201,17 @@ const plain = (s: string) =>
     .trim();
 
 /** Finds a title only when the name is the same and just one result fits. */
-export async function findExact(key: string, e: Entry): Promise<number | undefined> {
+export async function findExact(key: string, e: Entry): Promise<Title | undefined> {
   const r = await get(key, `/search/${e.kind}`, { query: e.title, include_adult: 'false' });
   const same = toTitles(r, e.kind).filter((t) => plain(t.title) === plain(e.title));
   const yearOf = (t: Title) => Number(t.release?.slice(0, 4) ?? 0);
   if (e.kind === 'tv') {
     const fits = same.filter((t) => t.release && (!e.year || yearOf(t) <= e.year));
-    return fits.length === 1 ? fits[0].id : undefined;
+    return fits.length === 1 ? fits[0] : undefined;
   }
   if (!e.year) return undefined;
   const exact = same.filter((t) => yearOf(t) === e.year);
   const near = same.filter((t) => Math.abs(yearOf(t) - e.year!) === 1);
   const fits = exact.length ? exact : near;
-  return fits.length === 1 ? fits[0].id : undefined;
+  return fits.length === 1 ? fits[0] : undefined;
 }

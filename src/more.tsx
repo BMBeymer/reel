@@ -24,6 +24,8 @@ export function More({ open }: TabProps) {
     return { found, foundLists, skipped, fresh: onlyNew(entries, found).length };
   }, [text, entries]);
 
+  // Matched by an earlier version, which kept the name from the notes.
+  const untitled = useMemo(() => new Set(entries.filter((e) => e.tmdb && !e.titled).map((e) => `${e.kind}#${e.tmdb}`)).size, [entries]);
   const unmatched = useMemo(() => {
     const groups = new Map<string, { entry: Entry; count: number }>();
     for (const e of entries) {
@@ -83,7 +85,7 @@ export function More({ open }: TabProps) {
   };
 
   return (
-    <ScrollView automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 48 }}>
+    <ScrollView automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 64 }}>
       <Label>Import from Notes</Label>
       <T>Copy your whole note and paste it here. Lines that are not movies or shows are left out.</T>
       <Field value={text} onChangeText={(t) => { setText(t); setImportNote(undefined); }} placeholder="Paste here" multiline scrollEnabled style={{ maxHeight: 140 }} />
@@ -107,7 +109,7 @@ export function More({ open }: TabProps) {
       {importNote && <T style={{ marginTop: 8 }}>{importNote}</T>}
 
       <Label>Export</Label>
-      <T>Your lists are saved only on this phone. Export now and then to keep a copy.</T>
+      <T>iCloud backup is in your profile. This makes a copy you can read and keep anywhere.</T>
       <Action title="Export as text" onPress={doExport} disabled={!entries.length} />
       {exportNote && <T dim>{exportNote}</T>}
 
@@ -127,7 +129,7 @@ export function More({ open }: TabProps) {
       )}
 
       <Label>Release alerts</Label>
-      <T>Get an alert for bold titles on the day they come out, and when they start streaming. The streaming check runs when you open the app, and now and then when it is closed.</T>
+      <T>Get an alert for yellow titles on the day they come out, and when they start streaming. The streaming check runs when you open the app, and now and then when it is closed.</T>
       {SUPPORTED ? (
         <Action title={alerts ? 'Turn off alerts' : 'Turn on alerts'} onPress={toggleAlerts} />
       ) : (
@@ -151,21 +153,22 @@ export function More({ open }: TabProps) {
         </>
       )}
 
-      {!!apiKey && !!unmatched.length && (
+      {!!apiKey && (!!unmatched.length || !!untitled) && (
         <>
           <Label>{`Not matched to TMDB  ${unmatched.length}`}</Label>
-          <T>Matching fills in where things stream. Exact names are found for you. Shortened ones, like HOTD, need a tap.</T>
+          <T>Matching fills in where things stream and changes each name to the one TMDB uses. Exact names are found for you. Shortened ones, like HOTD, need a tap. You can still search for the short name.</T>
           <Action
             title={progress ? `Matching ${progress.done} of ${progress.total}` : 'Match automatically'}
             disabled={!!progress}
             onPress={() => {
               setMatchNote(undefined);
               matchAll().then(
-                (r) => setMatchNote(`Matched ${r.matched}. ${r.left} left to do by hand.`),
+                (r) => setMatchNote(`Matched ${r.matched}${r.renamed ? ` and renamed ${r.renamed}` : ''}. ${r.left} left to do by hand.`),
                 (e) => setMatchNote(e.message),
               );
             }}
           />
+          {!progress && !!untitled && <T dim>{`${untitled} matched before still have the name from your notes. Matching updates them too.`}</T>}
           {matchNote && <T style={{ marginVertical: 8 }}>{matchNote}</T>}
           {!progress && unmatched.slice(0, 100).map(({ entry, count }) => (
             <Press key={entry.id} onPress={() => open({ type: 'link', entry })}>

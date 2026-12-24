@@ -1,11 +1,12 @@
 import * as Haptics from 'expo-haptics';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, FlatList, PanResponder, Platform, Pressable, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { move } from './filter';
 import { SheetHead } from './sheets';
-import { LINE, Press, T } from './ui';
+import { GOLD, LINE, Press, T } from './ui';
 
-export type ArrangeItem = { id: string; label: string; note?: string };
+export type ArrangeItem = { id: string; label: string; note?: string; gold?: boolean };
 export type ArrangeJob = {
   title: string;
   items: ArrangeItem[];
@@ -36,8 +37,8 @@ const Line = memo(function Line({ item, number, chosen, hidden, shift, onPress }
       }}
     >
       {number !== undefined && <T dim style={{ minWidth: 24 }}>{number}</T>}
-      <T numberOfLines={1} style={{ flex: 1 }}>{item.label}</T>
-      <T>{item.note}</T>
+      <T numberOfLines={1} style={[{ flex: 1 }, item.gold && { color: GOLD, fontWeight: '700' }]}>{item.label}</T>
+      <T style={item.gold && { color: GOLD }}>{item.note}</T>
       <Grip />
     </Pressable>
   );
@@ -51,6 +52,7 @@ const Grip = () => (
 
 /** Drag by the handle, or tap a title and use the buttons. Nothing changes until Save. */
 export function Arrange({ job, onClose }: { job: ArrangeJob; onClose: () => void }) {
+  const edge = useSafeAreaInsets();
   const [rows, setRows] = useState(job.items);
   const [drag, setDrag] = useState<{ from: number; to: number }>();
   const [chosen, setChosen] = useState<string>();
@@ -128,7 +130,7 @@ export function Arrange({ job, onClose }: { job: ArrangeJob; onClose: () => void
   };
 
   return (
-    <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: '#000' }}>
+    <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: '#000', paddingTop: edge.top + 4, paddingBottom: edge.bottom + 12 }}>
       <SheetHead left="Cancel" onLeft={onClose} right="Save" disabled={!changed} onRight={() => { job.onSave(rows.map((r) => r.id)); onClose(); }} />
       <T accessibilityRole="header" style={{ fontSize: 22, lineHeight: 28, paddingHorizontal: 16 }}>{job.title}</T>
       <T dim style={{ paddingHorizontal: 16, paddingBottom: 8 }}>Drag the lines on the right, or tap a title to move it.</T>
@@ -155,8 +157,8 @@ export function Arrange({ job, onClose }: { job: ArrangeJob; onClose: () => void
           <Animated.View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: 0, transform: [{ translateY: top }], borderWidth: 1, borderColor: '#fff', backgroundColor: LINE }}>
             <View style={{ height: ROW - 2, flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 15, paddingRight: 63 }}>
               {job.ranked && <T style={{ minWidth: 24 }}>{drag.to + 1}</T>}
-              <T numberOfLines={1} style={{ flex: 1 }}>{rows[drag.from]?.label}</T>
-              <T>{rows[drag.from]?.note}</T>
+              <T numberOfLines={1} style={[{ flex: 1 }, rows[drag.from]?.gold && { color: GOLD, fontWeight: '700' }]}>{rows[drag.from]?.label}</T>
+              <T style={rows[drag.from]?.gold && { color: GOLD }}>{rows[drag.from]?.note}</T>
             </View>
             <Grip />
           </Animated.View>

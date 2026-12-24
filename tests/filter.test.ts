@@ -17,7 +17,7 @@ test('range ends', () => {
 test('filters', () => {
   const dune = e('Dune 3', { year: 2026, rating: 4, watched: '2026-12-18' });
   const with_ = (f: object) => passes(dune, { ...NO_FILTER, ...f });
-  assert.ok(with_({ ratings: ['4*', '4.5*'] }) && !with_({ ratings: ['None'] }));
+  assert.ok(with_({ ratings: ['4★', '4.5★'] }) && !with_({ ratings: ['None'] }));
   assert.ok(with_({ releaseFrom: '2026' }) && !with_({ releaseTo: '2025' }));
   assert.ok(with_({ watchedFrom: '12/2026', watchedTo: '12.18.26' }) && !with_({ watchedTo: '12.17.26' }));
   assert.ok(!passes(e('No year'), { ...NO_FILTER, releaseFrom: '1990' }));

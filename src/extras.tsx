@@ -1,12 +1,11 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Share, View } from 'react-native';
-import { fullTitle, shelfOf } from './format';
-import { servicesIn } from './lists';
+import { drawNext } from './filter';
+import { fullTitle, servicesOf, shelfOf } from './format';
 import { buildReview, reviewText, reviewYears } from './review';
 import { Body, SheetHead, type SheetProps } from './sheets';
 import { useLibrary } from './store';
-import { Action, Choices, Label, T, Toggles } from './ui';
+import { Action, Choices, GOLD, Label, T, Toggles } from './ui';
 
 export function ReviewSheet({ back }: SheetProps) {
   const { entries } = useLibrary();
@@ -40,64 +39,56 @@ export function ReviewSheet({ back }: SheetProps) {
   );
 }
 
-const CHOICES = 'random.v1';
 const KINDS = ['All', 'Movies', 'TV'] as const;
 const BOLD = 'Particularly interested only';
 
-/** A random title that can be streamed now. */
+/** A random title that can be streamed now, on a service the person has. */
 export function RandomSheet({ open, back }: SheetProps) {
-  const { entries, today } = useLibrary();
-  const [services, setServices] = useState<string[]>([]);
+  const { entries, today, profile } = useLibrary();
   const [kind, setKind] = useState<(typeof KINDS)[number]>('All');
-  const [bold, setBold] = useState(false);
-  const [pickedId, setPickedId] = useState<string>();
+  const [only, setOnly] = useState(false);
+  const [picked, setPicked] = useState<string>();
+  const [shown, setShown] = useState<string[]>([]);
+  const mine = profile.services;
 
-  useEffect(() => {
-    AsyncStorage.getItem(CHOICES).then((raw) => raw && setServices(JSON.parse(raw))).catch(() => {});
-  }, []);
-  const choose = (v: string[]) => {
-    setServices(v);
-    AsyncStorage.setItem(CHOICES, JSON.stringify(v)).catch(() => {});
-  };
-
-  const available = useMemo(() => entries.filter((e) => e.list === 'watch' && shelfOf(e, today) === 'available'), [entries, today]);
-  const options = useMemo(() => servicesIn(available), [available]);
-  // A remembered service with nothing on it right now should not empty the draw.
-  const wanted = services.filter((s) => options.includes(s));
-  const pool = available.filter(
+  const pool = entries.filter(
     (e) =>
-      (!wanted.length || wanted.includes(e.service ?? '')) &&
+      e.list === 'watch' &&
+      shelfOf(e, today) === 'available' &&
+      (!mine.length || servicesOf(e).some((s) => mine.includes(s))) &&
       (kind === 'All' || (kind === 'TV') === (e.kind === 'tv')) &&
-      (!bold || e.priority),
+      (!only || e.priority),
   );
-  const picked = pool.find((e) => e.id === pickedId);
+  const pick = pool.find((e) => e.id === picked);
   const draw = () => {
-    const others = pool.length > 1 ? pool.filter((e) => e.id !== pickedId) : pool;
-    setPickedId(others[Math.floor(Math.random() * others.length)]?.id);
+    const next = drawNext(pool, shown, picked, Math.random);
+    if (!next) return;
+    setPicked(next.pick.id);
+    setShown(next.shown);
   };
+  const where = pick && servicesOf(pick).filter((s) => !mine.length || mine.includes(s)).join(', ');
 
   return (
     <>
       <SheetHead left="Done" onLeft={back} />
       <Body>
         <T accessibilityRole="header" style={{ fontSize: 22, lineHeight: 28 }}>Pick for me</T>
-        {!!options.length && (
-          <>
-            <Label>Streaming on, any of</Label>
-            <Toggles options={options} value={services} onChange={choose} />
-          </>
-        )}
+        <T dim style={{ marginTop: 4 }}>
+          {mine.length ? `From ${mine.join(', ')}.` : 'From every service. Choose the ones you have in your profile to narrow it down.'} Titles you are particularly interested in come up first.
+        </T>
+        <Action title={mine.length ? 'Change your services' : 'Choose your services'} onPress={() => open({ type: 'profile' })} />
         <Choices options={KINDS} value={kind} onChange={setKind} />
-        <Toggles options={[BOLD]} value={bold ? [BOLD] : []} onChange={(v) => setBold(!!v.length)} />
-        <Action title={picked ? 'Pick another' : `Pick one of ${pool.length}`} disabled={!pool.length || (!!picked && pool.length === 1)} onPress={draw} />
-        {picked && (
+        <Toggles options={[BOLD]} value={only ? [BOLD] : []} onChange={(v) => setOnly(!!v.length)} />
+        {!pool.length && <T dim>Nothing on your to watch list fits.</T>}
+        <Action title={pick ? 'Pick another' : `Pick one of ${pool.length}`} disabled={!pool.length || (!!pick && pool.length === 1)} onPress={draw} />
+        {pick && (
           <View style={{ marginTop: 32 }}>
-            <T style={{ fontSize: 30, lineHeight: 38, fontWeight: '700' }}>{fullTitle(picked)}</T>
-            <T>{[picked.year, picked.service].filter(Boolean).join('  ')}</T>
-            {!!picked.note && <T dim style={{ marginTop: 8 }}>{picked.note}</T>}
+            <T style={[{ fontSize: 30, lineHeight: 38, fontWeight: '700' }, pick.priority && { color: GOLD }]}>{fullTitle(pick)}</T>
+            <T>{[pick.year, where].filter(Boolean).join('  ')}</T>
+            {!!pick.note && <T dim style={{ marginTop: 8 }}>{pick.note}</T>}
             <View style={{ marginTop: 16 }}>
-              <Action title="Open" onPress={() => open({ type: 'entry', entry: picked })} />
-              {!!picked.tmdb && <Action title="Details" onPress={() => open({ type: 'title', title: { id: picked.tmdb!, kind: picked.kind, title: picked.title } })} />}
+              <Action title="Open" onPress={() => open({ type: 'entry', entry: pick })} />
+              {!!pick.tmdb && <Action title="Details" onPress={() => open({ type: 'title', title: { id: pick.tmdb!, kind: pick.kind, title: pick.title } })} />}
             </View>
           </View>
         )}

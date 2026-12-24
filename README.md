@@ -1,7 +1,7 @@
 # Reel
 
 A plain text log of the movies and TV you have watched and want to watch.
-Built with Expo (React Native). Lists are stored only on the phone.
+Built with Expo (React Native). Lists are stored on the phone, with a copy in your own iCloud.
 
 ## Put it on your iPhone with TestFlight (no Mac needed)
 
@@ -29,8 +29,16 @@ again the same way as before, into the same app, so the lists on the phone stay.
 ## Alerts
 
 Turn them on under More. They are made on the phone, with no server and no push
-key. Bold titles get one at 9 in the morning on release day. The check for new
+key. Yellow titles get one at 9 in the morning on release day. The check for new
 streaming services runs when the app opens, and otherwise when iOS allows it.
+
+## iCloud backup
+
+Lists and the profile are copied to iCloud a few seconds after each change, with a few
+older copies kept. Restore from the profile, or from the first screen of an empty app.
+The TMDB key is not included. `modules/cloud-store` is the small native part, and
+`plugins/with-icloud.js` asks Apple for the permission when the app is built, so the
+first build with it needs you to be signed in to Apple.
 
 ## Development
 

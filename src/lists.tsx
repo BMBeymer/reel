@@ -3,7 +3,7 @@ import { FlatList, SectionList, View } from 'react-native';
 import type { ArrangeJob } from './arrange';
 import { inMyOrder, matchesText, NO_FILTER, countFilters, parseBound, passes, sortRows, type Column, type Sort } from './filter';
 import { FilterButton, FilterPanel } from './filters';
-import { formatRating, fullTitle, REWATCH, shelfOf, shortDate, whereText, yearText } from './format';
+import { starText, fullTitle, REWATCH, servicesOf, shelfOf, shortDate, whereText, yearText } from './format';
 import { byWatched } from './notes';
 import type { Open } from './sheets';
 import { useLibrary } from './store';
@@ -24,7 +24,7 @@ export const nextSort = (sort: Sort, by: Column): Sort =>
 
 export const servicesIn = (rows: Entry[]) => {
   const count = new Map<string, number>();
-  for (const e of rows) if (e.service) count.set(e.service, (count.get(e.service) ?? 0) + 1);
+  for (const e of rows) for (const s of servicesOf(e)) count.set(s, (count.get(s) ?? 0) + 1);
   return [...count].sort((a, b) => b[1] - a[1]).map(([name]) => name);
 };
 
@@ -69,7 +69,7 @@ export function Watched({ open, arrange }: TabProps) {
   const edit = () =>
     arrange({
       title: `Watched ${year}`,
-      items: ordered.map((e) => ({ id: e.id, label: fullTitle(e), note: e.rating === undefined ? '' : formatRating(e.rating) })),
+      items: ordered.map((e) => ({ id: e.id, label: fullTitle(e), note: e.rating === undefined ? '' : starText(e.rating) })),
       onSave: (ids) => {
         savePlaces(ids);
         setSort('watched', { by: 'mine', desc: false });
@@ -84,7 +84,7 @@ export function Watched({ open, arrange }: TabProps) {
       initialNumToRender={20}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
-      contentContainerStyle={{ paddingBottom: 24 }}
+      contentContainerStyle={{ paddingBottom: 48 }}
       ListHeaderComponent={
         <View style={{ paddingHorizontal: 16 }}>
           <Field value={find} onChangeText={setFind} placeholder="Find in watched" clearButtonMode="while-editing" />
@@ -119,7 +119,7 @@ export function Watched({ open, arrange }: TabProps) {
             title={fullTitle(e) + (e.rewatch ? ` ${REWATCH}` : '')}
             cells={[
               { text: yearText(e), width: YEAR },
-              { text: e.rating === undefined ? '' : formatRating(e.rating), width: RATING },
+              { text: e.rating === undefined ? '' : starText(e.rating), width: RATING },
               { text: e.watched ? shortDate(e.watched, allYears ? undefined : Number(year)) : '', width: DATE },
             ]}
             onPress={() => open({ type: 'entry', entry: e })}
@@ -137,7 +137,7 @@ const SHELVES: [Shelf, string][] = [
 ];
 
 export function ToWatch({ open, arrange }: TabProps) {
-  const { entries, sorts, setSort, arrange: savePlaces, today } = useLibrary();
+  const { entries, sorts, setSort, arrange: savePlaces, today, profile } = useLibrary();
   const [kind, setKind] = useState<Kind>('All');
   const [find, setFind] = useState('');
   const [filter, setFilter] = useState(NO_FILTER);
@@ -159,7 +159,7 @@ export function ToWatch({ open, arrange }: TabProps) {
   const edit = (title: string, rows: Entry[]) =>
     arrange({
       title,
-      items: rows.map((e) => ({ id: e.id, label: fullTitle(e), note: whereText(e) })),
+      items: rows.map((e) => ({ id: e.id, label: fullTitle(e), note: whereText(e, today, profile.services), gold: e.priority })),
       onSave: (ids) => {
         savePlaces(ids);
         setSort('watch', { by: 'mine', desc: false });
@@ -174,7 +174,7 @@ export function ToWatch({ open, arrange }: TabProps) {
       stickySectionHeadersEnabled={false}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
-      contentContainerStyle={{ paddingBottom: 24 }}
+      contentContainerStyle={{ paddingBottom: 48 }}
       ListHeaderComponent={
         <View>
           <View style={{ paddingHorizontal: 16 }}>
@@ -205,10 +205,10 @@ export function ToWatch({ open, arrange }: TabProps) {
       renderItem={({ item: e }) => (
         <Row
           title={fullTitle(e) + (e.rewatch ? ` ${REWATCH}` : '')}
-          bold={e.priority}
+          gold={e.priority}
           note={e.note}
-          label={e.priority ? `${fullTitle(e)}, particularly interested, ${whereText(e)}` : undefined}
-          cells={[{ text: yearText(e), width: YEAR }, { text: whereText(e), width: WHERE }]}
+          label={e.priority ? `${fullTitle(e)}, particularly interested, ${whereText(e, today, profile.services)}` : undefined}
+          cells={[{ text: yearText(e), width: YEAR }, { text: whereText(e, today, profile.services), width: WHERE }]}
           onPress={() => open({ type: 'entry', entry: e })}
         />
       )}

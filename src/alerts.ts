@@ -6,7 +6,7 @@ import { Platform } from 'react-native';
 import { fullTitle, todayISO } from './format';
 import { ENTRIES, readKey } from './keys';
 import { ALERT_HOUR, awaitingService, planReleases } from './plan';
-import { getService } from './tmdb';
+import { getServices } from './tmdb';
 import type { Entry } from './types';
 
 /** Alerts are made on the phone itself. Nothing is sent to a server. */
@@ -45,7 +45,7 @@ async function checkWhileClosed() {
   const found: { entry: Entry; service: string }[] = [];
   await Promise.all(
     some.map(async (entry) => {
-      const service = await getService(key, entry.kind, entry.tmdb!, true).catch(() => undefined);
+      const [service] = await getServices(key, entry.kind, entry.tmdb!, true).catch(() => []);
       if (service) found.push({ entry, service });
     }),
   );

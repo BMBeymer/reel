@@ -3,9 +3,11 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Alert, Platform, ScrollView, View } from 'react-native';
 import { Results } from './browse';
 import { RandomSheet, ReviewSheet } from './extras';
+import { ProfileSheet } from './profile';
+import { StarInput } from './stars';
 import { ItemSheet, PickSheet, ToListSheet } from './custom';
 import {
-  addDays, episodeCode, formatRating, fullTitle, parseShortDate, RATINGS, REWATCH, sameTitle, shortDate, todayISO,
+  addDays, episodeCode, fullTitle, parseShortDate, REWATCH, sameTitle, servicesOf, shortDate, starText, todayISO,
 } from './format';
 import { toItem } from './notes';
 import { useLibrary } from './store';
@@ -18,6 +20,7 @@ export type Sheet =
   | { type: 'title'; title: Title }
   | { type: 'link'; entry: Entry }
   | { type: 'toList'; item: NewItem }
+  | { type: 'profile' }
   | { type: 'review' }
   | { type: 'random' }
   | { type: 'pick'; list: string }
@@ -32,6 +35,7 @@ export function SheetView({ sheet: s, ...props }: SheetProps & { sheet: Sheet })
     case 'title': return <TitleSheet title={s.title} {...props} />;
     case 'link': return <LinkSheet entry={s.entry} {...props} />;
     case 'toList': return <ToListSheet item={s.item} {...props} />;
+    case 'profile': return <ProfileSheet {...props} />;
     case 'review': return <ReviewSheet {...props} />;
     case 'random': return <RandomSheet {...props} />;
     case 'pick': return <PickSheet list={s.list} {...props} />;
@@ -53,7 +57,7 @@ export function SheetHead({ left, onLeft, right, onRight, disabled }: {
   disabled?: boolean;
 }) {
   return (
-    <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 8 }}>
+    <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 16, paddingTop: 14, paddingBottom: 10 }}>
       <Press onPress={onLeft}><T>{left}</T></Press>
       {right && onRight && <Press onPress={onRight} disabled={disabled}><T style={{ fontWeight: '600' }}>{right}</T></Press>}
     </View>
@@ -64,7 +68,7 @@ export const Body = ({ children }: { children: ReactNode }) => (
   <ScrollView
     automaticallyAdjustKeyboardInsets
     keyboardShouldPersistTaps="handled"
-    contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 48 }}
+    contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 72 }}
   >
     {children}
   </ScrollView>
@@ -97,7 +101,7 @@ export function EntrySheet({ entry, open, back, close }: SheetProps & { entry: N
   const [rating, setRating] = useState(entry.rating);
   const [date, setDate] = useState(entry.watched ? shortDate(entry.watched) : '');
   const [release, setRelease] = useState(entry.release ? shortDate(entry.release) : '');
-  const [service, setService] = useState(entry.service ?? '');
+  const [service, setService] = useState(servicesOf(entry).join(', '));
   const [note, setNote] = useState(entry.note ?? '');
   const [priority, setPriority] = useState(!!entry.priority);
   // A new log of something seen before starts out as a rewatch.
@@ -105,9 +109,13 @@ export function EntrySheet({ entry, open, back, close }: SheetProps & { entry: N
 
   useEffect(() => {
     if (!saved?.tmdb) return;
-    setService(saved.service ?? '');
+    setService(servicesOf(saved).join(', '));
     setRelease(saved.release ? shortDate(saved.release) : '');
-  }, [saved?.tmdb, saved?.service, saved?.release]);
+  }, [saved?.tmdb, saved?.services, saved?.release]);
+  // Matching to TMDB can change the name.
+  useEffect(() => {
+    if (saved) setTitle(saved.title);
+  }, [saved?.title]);
 
   const watched = list === 'watched';
   const iso = parseShortDate(date);
@@ -122,11 +130,12 @@ export function EntrySheet({ entry, open, back, close }: SheetProps & { entry: N
         ? 'The year needs four digits.'
         : watched && !iso
           ? 'The watch date should look like 12.22.'
-          : release.trim() && !releaseISO
+          : !watched && release.trim() && !releaseISO
             ? 'The release date should look like 12.22.'
             : undefined;
 
   const build = (): NewEntry => {
+    const typed = service.split(',').map((s) => s.trim()).filter(Boolean);
     const { id: _id, seq: _seq, ...base } = { ...entry, ...saved } as Entry;
     return {
       ...base,
@@ -138,8 +147,9 @@ export function EntrySheet({ entry, open, back, close }: SheetProps & { entry: N
       year: number(year),
       rating: watched ? rating : undefined,
       watched: watched ? iso : undefined,
-      release: releaseISO,
-      service: service.trim() || undefined,
+      // Seen early, at a screening say, is fine: the release date is only kept, never checked.
+      release: watched ? base.release : releaseISO,
+      ...(watched || base.tmdb ? {} : { service: typed[0], services: typed.length ? typed : undefined }),
       priority: priority || undefined,
       note: note.trim() || undefined,
       rewatch: rewatch || undefined,
@@ -199,22 +209,7 @@ export function EntrySheet({ entry, open, back, close }: SheetProps & { entry: N
         {watched && (
           <>
             <Label>Rating</Label>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-              {RATINGS.map((r) => (
-                <Press
-                  key={r}
-                  label={`${r} stars`}
-                  selected={rating === r}
-                  onPress={() => {
-                    if (Platform.OS !== 'web') Haptics.selectionAsync();
-                    setRating(rating === r ? undefined : r);
-                  }}
-                  style={{ width: '16.6%', minHeight: 44 }}
-                >
-                  <T dim={rating !== r} style={rating === r && { fontWeight: '700' }}>{formatRating(r)}</T>
-                </Press>
-              ))}
-            </View>
+            <StarInput value={rating} onChange={setRating} />
 
             <Label>Watched</Label>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 20 }}>
@@ -243,10 +238,18 @@ export function EntrySheet({ entry, open, back, close }: SheetProps & { entry: N
 
         <Label>Year</Label>
         <Field accessibilityLabel="Year" value={year} onChangeText={setYear} placeholder="2026" keyboardType="number-pad" />
-        <Label>Release date, if it is not out yet</Label>
-        <Field accessibilityLabel="Release date" value={release} onChangeText={setRelease} placeholder="12.25" keyboardType="numbers-and-punctuation" />
-        <Label>Streaming on</Label>
-        <Field accessibilityLabel="Streaming on" value={service} onChangeText={setService} placeholder="Netflix" />
+        {!watched && (
+          <>
+            <Label>Release date, if it is not out yet</Label>
+            <Field accessibilityLabel="Release date" value={release} onChangeText={setRelease} placeholder="12.25" keyboardType="numbers-and-punctuation" />
+            <Label>Streaming on</Label>
+            {(saved ?? entry).tmdb ? (
+              <T>{service || 'Nowhere yet'}</T>
+            ) : (
+              <Field accessibilityLabel="Streaming on" value={service} onChangeText={setService} placeholder="Not known" />
+            )}
+          </>
+        )}
 
         {saved && (
           <View style={{ marginTop: 28 }}>
@@ -285,7 +288,7 @@ export function TitleSheet({ title, open, back }: SheetProps & { title: Title })
   const want = mine.find((e) => e.list === 'watch');
   const wanted = !!want;
   const logs = mine.filter((e) => e.list === 'watched');
-  // Keep using the name already in the list, such as "Abbott" for Abbott Elementary.
+  // Goes by the same name as what is already logged.
   const name = mine[0]?.title ?? info?.title ?? title.title;
   const yearOf = (iso?: string) => (iso ? Number(iso.slice(0, 4)) : undefined);
 
@@ -295,7 +298,10 @@ export function TitleSheet({ title, open, back }: SheetProps & { title: Title })
     title: name,
     year: yearOf(info?.release),
     release: info?.release,
-    service: info?.service,
+    service: info?.services[0],
+    services: info?.services,
+    titled: mine[0] ? mine[0].titled : true,
+    was: mine[0]?.was,
     tmdb: title.id,
     ...(list === 'watched' ? { watched: todayISO() } : { checked: Date.now() }),
   });
@@ -322,7 +328,7 @@ export function TitleSheet({ title, open, back }: SheetProps & { title: Title })
                 info.genres.slice(0, 2).join(', '),
               ].filter(Boolean).join('  ')}
             </T>
-            <T style={{ marginTop: 4 }}>{info.service ? `Streaming on ${info.service}` : 'Not streaming'}</T>
+            <T style={{ marginTop: 4 }}>{info.services.length ? `Streaming on ${info.services.join(', ')}` : 'Not streaming'}</T>
             <View style={{ marginTop: 16 }}>
               <Action title={wanted ? 'On your to watch list' : 'Want to watch'} disabled={wanted} onPress={() => add([base('watch')])} />
               {want && (
@@ -339,7 +345,7 @@ export function TitleSheet({ title, open, back }: SheetProps & { title: Title })
             {title.kind === 'movie' && !!logs.length && (
               <>
                 <Label>You watched it</Label>
-                {logs.map((e) => <T key={e.id}>{[e.watched && shortDate(e.watched), e.rating !== undefined && formatRating(e.rating)].filter(Boolean).join('  ')}</T>)}
+                {logs.map((e) => <T key={e.id}>{[e.watched && shortDate(e.watched), e.rating !== undefined && starText(e.rating)].filter(Boolean).join('  ')}</T>)}
               </>
             )}
             {!!info.seasons.length && (
@@ -353,7 +359,7 @@ export function TitleSheet({ title, open, back }: SheetProps & { title: Title })
                     <Press key={ep.number} onPress={() => log({ season: season!, episode: ep })} label={`Log ${episodeCode({ season, episode: ep.number })} ${ep.name}`}>
                       <View style={{ flexDirection: 'row', gap: 12, paddingVertical: 8 }}>
                         <T style={{ flex: 1 }}>{`${season}.${ep.number}  ${ep.name}`}</T>
-                        <T>{done ? (done.rating !== undefined ? formatRating(done.rating) : 'Seen') : soon ? shortDate(ep.release!) : ''}</T>
+                        <T>{done ? (done.rating !== undefined ? starText(done.rating) : 'Seen') : soon ? shortDate(ep.release!) : ''}</T>
                       </View>
                     </Press>
                   );
@@ -377,12 +383,12 @@ export function LinkSheet({ entry, back }: SheetProps & { entry: Entry }) {
       <Results
         query={find}
         kind={entry.kind}
-        onPick={(t) => link(entry, t.id).then(back, (e) => setProblem(e.message))}
+        onPick={(t) => link(entry, t.id, t.title).then(back, (e) => setProblem(e.message))}
         header={
           <View style={{ paddingHorizontal: 16, paddingBottom: 8 }}>
             <Field value={find} onChangeText={setFind} placeholder="Search" />
             <T dim style={{ marginTop: 8 }}>
-              {problem ?? `Pick the right one. Your name for it stays "${entry.title}"${entry.kind === 'tv' ? ', and every episode is matched too' : ''}.`}
+              {problem ?? `Pick the right one. "${entry.title}" changes to the name TMDB uses${entry.kind === 'tv' ? ', for every episode' : ''}.`}
             </T>
           </View>
         }

@@ -3,6 +3,8 @@ import { Pressable, StyleSheet, Text, TextInput, View, type StyleProp, type Text
 
 export const DIM = '#9a9a9a';
 export const LINE = '#262626';
+/** Titles marked as particularly interested. */
+export const GOLD = '#ffd60a';
 
 export const T = ({ style, dim, ...props }: TextProps & { dim?: boolean }) => (
   <Text maxFontSizeMultiplier={1.5} {...props} style={[styles.text, dim && { color: DIM }, style]} />
@@ -30,7 +32,7 @@ export function Press({
       accessibilityLabel={label}
       accessibilityState={{ selected, disabled }}
       disabled={disabled}
-      hitSlop={6}
+      hitSlop={8}
       onPress={onPress}
       style={({ pressed }) => [styles.press, style, (pressed || disabled) && { opacity: 0.45 }]}
     >
@@ -139,12 +141,14 @@ export function Heads<C extends string>({ columns, sort, onSort }: {
 
 /** One line of a list: the name, then a cell for each column. */
 export function Row({
-  title, cells, onPress, bold, label, note,
+  title, cells, onPress, bold, gold, label, note,
 }: {
   title: string;
   cells: Cell[];
   onPress: () => void;
   bold?: boolean;
+  /** Yellow and bold, for something particularly interesting. */
+  gold?: boolean;
   label?: string;
   /** A dim line under the title. */
   note?: string;
@@ -157,11 +161,11 @@ export function Row({
       style={({ pressed }) => [styles.row, pressed && { opacity: 0.45 }]}
     >
       <View style={styles.title}>
-        <T style={bold && { fontWeight: '700' }}>{title}</T>
+        <T style={[(bold || gold) && { fontWeight: '700' }, gold && { color: GOLD }]}>{title}</T>
         {!!note && <T dim numberOfLines={1} style={{ fontSize: 13, lineHeight: 18 }}>{note}</T>}
       </View>
       {cells.map((c, i) => (
-        <T key={i} maxFontSizeMultiplier={1.1} style={[styles.meta, { width: c.width }]}>{c.text}</T>
+        <T key={i} maxFontSizeMultiplier={1.1} style={[styles.meta, { width: c.width }, gold && { color: GOLD }]}>{c.text}</T>
       ))}
     </Pressable>
   );

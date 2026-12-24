@@ -1,4 +1,4 @@
-import { addDays, fullTitle, shelfOf } from './format.ts';
+import { addDays, fullTitle, servicesOf, shelfOf } from './format.ts';
 import type { Entry } from './types.ts';
 
 /** iOS keeps at most 64 scheduled alerts for an app. */
@@ -17,7 +17,7 @@ export function planReleases(entries: Entry[], now: Date): Alert[] {
     .map((e) => ({
       id: `release-${e.id}`,
       title: `${fullTitle(e)} is out today`,
-      body: e.service ? `Streaming on ${e.service}` : 'It is on your to watch list.',
+      body: servicesOf(e).length ? `Streaming on ${servicesOf(e).join(', ')}` : 'It is on your to watch list.',
       date: e.release!,
     }));
 }

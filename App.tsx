@@ -1,24 +1,27 @@
 import * as Haptics from 'expo-haptics';
 import { StatusBar } from 'expo-status-bar';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Modal, Platform, View } from 'react-native';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Browse } from './src/browse';
 import { todayISO } from './src/format';
 import { Lists } from './src/custom';
 import { Arrange, type ArrangeJob } from './src/arrange';
 import { Watched } from './src/lists';
 import { ToWatchTab } from './src/next';
+import type { Saved } from './src/backup';
 import { More } from './src/more';
+import { Avatar, backupText } from './src/profile';
 import { SheetView, type Sheet } from './src/sheets';
 import { LibraryProvider, useLibrary } from './src/store';
-import { LINE, Press, T } from './src/ui';
+import { Action, LINE, Press, T } from './src/ui';
 
 const TABS = { Watched, 'To watch': ToWatchTab, Lists, Browse, More };
 type Tab = keyof typeof TABS;
 
 function Main() {
-  const { ready, problem } = useLibrary();
+  const { ready, problem, entries, listCloud, restore, tick } = useLibrary();
+  const edge = useSafeAreaInsets();
   const [tab, setTab] = useState<Tab>('Watched');
   const [sheets, setSheets] = useState<Sheet[]>([]);
   const open = (s: Sheet) => setSheets((all) => [...all, s]);
@@ -27,13 +30,25 @@ function Main() {
   const [visited, setVisited] = useState<Tab[]>(['Watched']);
   const [job, setJob] = useState<ArrangeJob>();
 
+  // On a new phone iCloud can take a moment to bring the backups down.
+  const [offer, setOffer] = useState<Saved>();
+  const empty = ready && !entries.length;
+  useEffect(() => {
+    if (!empty) return;
+    const look = () => setOffer(listCloud().find((b) => b.entries > 0));
+    look();
+    const timers = [2, 6, 15, 30].map((s) => setTimeout(look, s * 1000));
+    return () => timers.forEach(clearTimeout);
+  }, [empty, listCloud, tick]);
+
   if (!ready) return null;
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: '#000' }}>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16, paddingTop: 8, minHeight: 48 }}>
+    <View style={{ flex: 1, backgroundColor: '#000', paddingTop: edge.top, paddingLeft: edge.left, paddingRight: edge.right }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4, minHeight: 56 }}>
         <T accessibilityRole="header" style={{ fontSize: 26, lineHeight: 34, fontWeight: '600' }}>{tab}</T>
-        {(tab === 'Watched' || tab === 'To watch') && (
-          <View style={{ flexDirection: 'row', gap: 20 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 18 }}>
+          {(tab === 'Watched' || tab === 'To watch') && (
+          <>
             <Press onPress={() => open({ type: tab === 'Watched' ? 'review' : 'random' })}>
               <T>{tab === 'Watched' ? 'Year in review' : 'Pick for me'}</T>
             </Press>
@@ -50,9 +65,17 @@ function Main() {
             >
               <T>Add</T>
             </Press>
-          </View>
-        )}
+          </>
+          )}
+          <Press label="Your profile" onPress={() => open({ type: 'profile' })}><Avatar /></Press>
+        </View>
       </View>
+      {offer && !entries.length && (
+        <View style={{ paddingHorizontal: 16 }}>
+          <T>{`There is a backup in iCloud: ${backupText(offer)}.`}</T>
+          <Action title="Restore it" onPress={() => restore(offer.key).catch(() => setOffer(undefined))} />
+        </View>
+      )}
       {problem && <T style={{ padding: 16 }}>{problem}</T>}
       <View style={{ flex: 1 }}>
         {visited.map((t) => {
@@ -64,7 +87,7 @@ function Main() {
           );
         })}
       </View>
-      <View accessibilityRole="tablist" style={{ flexDirection: 'row', borderTopWidth: 1, borderColor: LINE }}>
+      <View accessibilityRole="tablist" style={{ flexDirection: 'row', borderTopWidth: 1, borderColor: LINE, paddingTop: 4, paddingBottom: edge.bottom + 10 }}>
         {(Object.keys(TABS) as Tab[]).map((t) => (
           <Press
             key={t}
@@ -93,7 +116,7 @@ function Main() {
           ))}
         </View>
       </Modal>
-    </SafeAreaView>
+    </View>
   );
 }
 

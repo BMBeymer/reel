@@ -33,7 +33,7 @@ test('next episodes go from the furthest one, even after a rewatch', () => {
 
 test('what comes next', () => {
   const info: ShowInfo = {
-    checked: 0, ended: false,
+    checked: 0, ended: false, services: [],
     seasons: [{ number: 1, episodes: 8 }, { number: 2, episodes: 10 }],
     last: { season: 2, episode: 3 }, next: { season: 2, episode: 4, release: '2027-01-07' },
   };
@@ -58,9 +58,9 @@ test('year in review', () => {
   ];
   const r = buildReview(rows, '2026');
   const get = (t: string) => r.sections.find((s) => s.title.startsWith(t))!.lines.map((l) => `${l.text}=${l.value}`);
-  assert.deepEqual(get('Totals').slice(0, 5), ['Movies=3', 'Episodes=4', 'Shows=2', 'Rewatches ↻=1', 'Average movie rating=3.50*']);
-  assert.deepEqual(get('Top movies'), ['A=4.5*', 'B=2*']);
-  assert.deepEqual(get('Top shows'), ['S=3.67*']);
+  assert.deepEqual(get('Totals').slice(0, 5), ['Movies=3', 'Episodes=4', 'Shows=2', 'Rewatches ↺=1', 'Average movie rating=3.50★']);
+  assert.deepEqual(get('Top movies'), ['A=4.5★', 'B=2★']);
+  assert.deepEqual(get('Top shows'), ['S=3.67★']);
   assert.deepEqual(get('By month'), ['January=1', 'February=6']);
   assert.ok(!r.sections.some((s) => s.title.includes('service')) && reviewText(r).startsWith('My 2026 in review'));
 });

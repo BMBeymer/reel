@@ -35,13 +35,16 @@ export const RATINGS = [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5];
 /** .5*, 3*, 4.5* */
 export const formatRating = (r: number) => `${r === 0 ? '0' : String(r).replace(/^0/, '')}*`;
 
+/** 3.5★, as shown on screen. The star takes the color of the text around it. */
+export const starText = (r: number) => formatRating(r).replace('*', '★');
+
 export const episodeCode = (e: Pick<Entry, 'season' | 'episode'>) =>
   e.season === undefined || e.episode === undefined ? '' : `${e.season}.${e.episode}`;
 
 export const fullTitle = (e: Pick<Entry, 'title' | 'season' | 'episode'>) =>
   [e.title, episodeCode(e)].filter(Boolean).join(' ');
 
-export const REWATCH = '↻';
+export const REWATCH = '↺';
 
 /** Movies are the same title when name and year agree; a show is one title across years. */
 export const groupOf = (e: Pick<Entry, 'kind' | 'title' | 'year'>) =>
@@ -51,6 +54,14 @@ export const groupOf = (e: Pick<Entry, 'kind' | 'title' | 'year'>) =>
 type Named = Pick<Entry, 'kind' | 'title' | 'year' | 'tmdb'>;
 export const sameTitle = (a: Named, b: Named) =>
   a.kind === b.kind && (a.tmdb && b.tmdb ? a.tmdb === b.tmdb : groupOf(a) === groupOf(b));
+
+/** `groupOf` with the name it had before TMDB's was used. */
+export const formerGroup = (e: Pick<Entry, 'kind' | 'title' | 'year' | 'was'>) => (e.was ? groupOf({ ...e, title: e.was }) : undefined);
+
+export const servicesOf = (e: Pick<Entry, 'service' | 'services'>) => e.services ?? (e.service ? [e.service] : []);
+
+/** The service to show: one the person has, if there is one. */
+export const bestService = (services: string[], mine: string[]) => services.find((s) => mine.includes(s)) ?? services[0];
 
 export const shortYear = (y: number) => `(${pad(y % 100)})`;
 
@@ -62,15 +73,15 @@ export function expandYear(yy: number, now = new Date().getFullYear()): number {
 
 export function shelfOf(e: Entry, today = todayISO()): Shelf {
   if (e.release && e.release > today) return 'soon';
-  if (e.service) return 'available';
+  if (servicesOf(e).length) return 'available';
   if (e.release) return 'out';
   return e.shelf ?? 'out';
 }
 
 /** The release date until it is out, then where it streams. */
-export function whereText(e: Entry, today = todayISO()): string {
+export function whereText(e: Entry, today = todayISO(), mine: string[] = []): string {
   if (e.release && e.release > today) return shortDate(e.release, Number(today.slice(0, 4)));
-  return e.service ?? '';
+  return bestService(servicesOf(e), mine) ?? '';
 }
 
 export const yearText = (e: Pick<Entry, 'year' | 'release'>) => String(e.year ?? e.release?.slice(0, 4) ?? '');

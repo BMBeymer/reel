@@ -1,21 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, View } from 'react-native';
-import { shortDate, todayISO } from './format';
+import { bestService, shortDate, todayISO } from './format';
 import type { TabProps } from './lists';
 import { useLibrary } from './store';
-import { FEEDS, getService, searchAll, soonWindow, type Feed, type Title } from './tmdb';
+import { FEEDS, getServices, searchAll, soonWindow, type Feed, type Title } from './tmdb';
 import { Action, Choices, Field, Heads, Row, T, WHERE, YEAR } from './ui';
 
 const FEED_NAMES = Object.keys(FEEDS) as Feed[];
 const KINDS = ['All', 'Movies', 'TV'] as const;
 
-function TitleRow({ title: t, mark, bold, onPress }: { title: Title; mark?: string; bold?: boolean; onPress: () => void }) {
-  const { apiKey } = useLibrary();
-  const [service, setService] = useState<string>();
+function TitleRow({ title: t, mark, bold, gold, onPress }: { title: Title; mark?: string; bold?: boolean; gold?: boolean; onPress: () => void }) {
+  const { apiKey, profile } = useLibrary();
+  const [services, setServices] = useState<string[]>([]);
   const upcoming = !!t.release && t.release > todayISO();
   useEffect(() => {
     let live = true;
-    if (!upcoming) getService(apiKey, t.kind, t.id).then((s) => live && setService(s), () => {});
+    if (!upcoming) getServices(apiKey, t.kind, t.id).then((s) => live && setServices(s), () => {});
     return () => {
       live = false;
     };
@@ -24,9 +24,10 @@ function TitleRow({ title: t, mark, bold, onPress }: { title: Title; mark?: stri
     <Row
       title={(mark === '✓' ? '✓ ' : '') + t.title + (mark && mark !== '✓' ? `  ${mark}` : '')}
       bold={bold}
+      gold={gold}
       cells={[
         { text: t.release?.slice(0, 4), width: YEAR },
-        { text: upcoming ? shortDate(t.release!) : service, width: WHERE },
+        { text: upcoming ? shortDate(t.release!) : bestService(services, profile.services), width: WHERE },
       ]}
       onPress={onPress}
     />
@@ -100,7 +101,7 @@ export function Results({
       keyExtractor={(t) => `${t.kind}${t.id}`}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
-      contentContainerStyle={{ paddingBottom: 24 }}
+      contentContainerStyle={{ paddingBottom: 48 }}
       ListHeaderComponent={header}
       ListFooterComponent={
         <View style={{ paddingHorizontal: 16, paddingTop: 8 }}>
@@ -118,7 +119,7 @@ export function Results({
         return chosen ? (
           <TitleRow title={t} mark={chosen(t) ? '✓' : undefined} bold={chosen(t)} onPress={() => onPick(t)} />
         ) : (
-          <TitleRow title={t} mark={have?.text} bold={have?.bold} onPress={() => onPick(t)} />
+          <TitleRow title={t} mark={have?.text} gold={have?.bold} onPress={() => onPick(t)} />
         );
       }}
     />

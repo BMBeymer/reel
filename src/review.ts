@@ -1,4 +1,4 @@
-import { formatRating, groupOf, REWATCH } from './format.ts';
+import { starText, groupOf, REWATCH } from './format.ts';
 import type { Entry } from './types.ts';
 
 export type Line = { text: string; value: string };
@@ -16,7 +16,7 @@ const mean = (rows: Entry[]) => {
   const rated = rows.filter((e) => e.rating !== undefined);
   return rated.length ? rated.reduce((n, e) => n + e.rating!, 0) / rated.length : undefined;
 };
-const averageText = (n: number | undefined) => (n === undefined ? '' : `${n.toFixed(2)}*`);
+const averageText = (n: number | undefined) => (n === undefined ? '' : `${n.toFixed(2)}★`);
 
 export function buildReview(entries: Entry[], year: string): Review {
   const rows = entries.filter((e) => e.list === 'watched' && e.watched?.startsWith(year));
@@ -47,7 +47,7 @@ export function buildReview(entries: Entry[], year: string): Review {
     return map;
   };
   const perMonth = tally(rows.map((e) => e.watched!.slice(5, 7)));
-  const perRating = tally(rows.filter((e) => e.rating !== undefined).map((e) => formatRating(e.rating!)));
+  const perRating = tally(rows.filter((e) => e.rating !== undefined).map((e) => starText(e.rating!)));
   const perService = tally(rows.map((e) => e.service ?? '').filter(Boolean));
 
   const sections = [
@@ -62,7 +62,7 @@ export function buildReview(entries: Entry[], year: string): Review {
         { text: 'Average episode rating', value: averageText(mean(episodes)) },
       ].filter((l) => l.value),
     },
-    { title: 'Top movies', lines: ranked.slice(0, TOP).map((e) => ({ text: e.title, value: formatRating(e.rating!) })) },
+    { title: 'Top movies', lines: ranked.slice(0, TOP).map((e) => ({ text: e.title, value: starText(e.rating!) })) },
     { title: 'Top shows, by average episode', lines: rankedShows.slice(0, TOP).map((s) => ({ text: s[0].title, value: averageText(mean(s)) })) },
     {
       title: 'Most watched shows, in episodes',

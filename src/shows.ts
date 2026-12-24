@@ -9,7 +9,7 @@ export type ShowInfo = {
   /** The newest episode that has aired. */
   last?: Spot;
   next?: Spot & { release?: string };
-  service?: string;
+  services: string[];
   ended: boolean;
 };
 

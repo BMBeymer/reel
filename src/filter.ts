@@ -1,8 +1,8 @@
-import { formatRating, fullTitle, makeISO } from './format.ts';
+import { fullTitle, makeISO, servicesOf, starText } from './format.ts';
 import type { Entry } from './types.ts';
 
 export type Filter = {
-  /** Any of these, written like 3.5*. "None" is not rated. */
+  /** Any of these, written like 3.5★. "None" is not rated. */
   ratings: string[];
   releaseFrom: string;
   releaseTo: string;
@@ -58,8 +58,8 @@ export function countFilters(f: Filter): number {
 }
 
 export function passes(e: Entry, f: Filter): boolean {
-  if (f.ratings.length && !f.ratings.includes(e.rating === undefined ? NOT_RATED : formatRating(e.rating))) return false;
-  if (f.services.length && !f.services.includes(e.service ?? '')) return false;
+  if (f.ratings.length && !f.ratings.includes(e.rating === undefined ? NOT_RATED : starText(e.rating))) return false;
+  if (f.services.length && !servicesOf(e).some((s) => f.services.includes(s))) return false;
   if (f.interested && !e.priority) return false;
   if (f.rewatch && !e.rewatch) return false;
   // With only a year to go on, anything that touches that year counts.
@@ -105,5 +105,25 @@ export function move<T>(rows: T[], from: number, to: number): T[] {
   return next;
 }
 
-export const matchesText = (e: Pick<Entry, 'title' | 'season' | 'episode' | 'note'>, find: string) =>
-  `${fullTitle(e)}\n${e.note ?? ''}`.toLowerCase().includes(find.trim().toLowerCase());
+export const matchesText = (e: Pick<Entry, 'title' | 'season' | 'episode' | 'note' | 'was'>, find: string) =>
+  [fullTitle(e), e.was ? fullTitle({ ...e, title: e.was }) : '', e.note ?? ''].join('\n').toLowerCase().includes(find.trim().toLowerCase());
+
+/**
+ * Draws at random from what has not come up yet: first the titles marked as particularly
+ * interested, then the rest. After everything has come up it starts over.
+ */
+export function drawNext<T extends Pick<Entry, 'id' | 'priority'>>(
+  pool: T[], shown: string[], last: string | undefined, random: () => number,
+): { pick: T; shown: string[] } | undefined {
+  if (!pool.length) return undefined;
+  let seen = shown;
+  let left = pool.filter((e) => !seen.includes(e.id));
+  if (!left.length) {
+    seen = [];
+    left = pool.length > 1 ? pool.filter((e) => e.id !== last) : pool;
+  }
+  const first = left.filter((e) => e.priority);
+  const from = first.length ? first : left;
+  const pick = from[Math.floor(random() * from.length)];
+  return { pick, shown: [...seen, pick.id] };
+}

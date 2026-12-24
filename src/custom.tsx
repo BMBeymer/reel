@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { FlatList, ScrollView, View } from 'react-native';
 import { Results } from './browse';
 import { sortRows, type Column, type Sort } from './filter';
-import { formatRating, groupOf, REWATCH, sameTitle, shortDate, todayISO } from './format';
+import { starText, groupOf, REWATCH, sameTitle, shortDate, todayISO } from './format';
 import { Empty, LOG_HEADS, nextSort, type TabProps } from './lists';
 import { toItem } from './notes';
 import { Body, confirmDelete, SheetHead, type SheetProps } from './sheets';
@@ -34,7 +34,7 @@ export function Lists({ open, arrange }: TabProps) {
   const list = lists.find((l) => l.id === shown);
   if (list) return <OneList key={list.id} id={list.id} open={open} arrange={arrange} onBack={() => setShown(undefined)} />;
   return (
-    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 }}>
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 48 }}>
       <NewList onCreated={setShown} />
       {!lists.length && <T dim style={{ marginTop: 16 }}>Make a list for anything: favorites of the year, a series ranked, movies for a certain mood.</T>}
       <View style={{ marginTop: 8 }}>
@@ -52,7 +52,7 @@ export function Lists({ open, arrange }: TabProps) {
 }
 
 function OneList({ id, open, arrange, onBack }: TabProps & { id: string; onBack: () => void }) {
-  const { lists, updateList, removeList, factsOf } = useLibrary();
+  const { lists, updateList, removeList, factsOf, isInterested } = useLibrary();
   const list = lists.find((l) => l.id === id)!;
   const [name, setName] = useState(list.name);
   const [sort, setSort] = useState(MINE);
@@ -68,7 +68,7 @@ function OneList({ id, open, arrange, onBack }: TabProps & { id: string; onBack:
       keyExtractor={(x) => x.id}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
-      contentContainerStyle={{ paddingBottom: 24 }}
+      contentContainerStyle={{ paddingBottom: 48 }}
       ListHeaderComponent={
         <View>
           <View style={{ paddingHorizontal: 16 }}>
@@ -87,7 +87,7 @@ function OneList({ id, open, arrange, onBack }: TabProps & { id: string; onBack:
                     arrange({
                       title: list.name,
                       ranked: list.ranked,
-                      items: rows.map((x) => ({ id: x.id, label: x.title, note: x.rating === undefined ? '' : formatRating(x.rating) })),
+                      items: rows.map((x) => ({ id: x.id, label: x.title, note: x.rating === undefined ? '' : starText(x.rating), gold: isInterested(x) })),
                       onSave: (ids) => {
                         const by = new Map(list.items.map((x) => [x.id, x]));
                         updateList(id, { items: ids.map((i) => by.get(i)!) });
@@ -112,10 +112,11 @@ function OneList({ id, open, arrange, onBack }: TabProps & { id: string; onBack:
       }
       renderItem={({ item: x }) => (
         <Row
+          gold={isInterested(x)}
           title={(list.ranked ? `${x.place}. ` : '') + x.title + (x.rewatch ? ` ${REWATCH}` : '')}
           cells={[
             { text: x.year ? String(x.year) : '', width: YEAR },
-            { text: x.rating === undefined ? '' : formatRating(x.rating), width: RATING },
+            { text: x.rating === undefined ? '' : starText(x.rating), width: RATING },
             { text: x.watched ? shortDate(x.watched) : '', width: DATE },
           ]}
           onPress={() => open({ type: 'item', list: id, item: x.id })}
@@ -142,7 +143,7 @@ export function ItemSheet({ list: listId, item: itemId, open, back }: SheetProps
       <SheetHead left="Done" onLeft={back} />
       <Body>
         <T style={{ fontSize: 22, lineHeight: 28 }}>{item.title}</T>
-        <T dim>{[item.year, facts.rating !== undefined && formatRating(facts.rating), facts.watched && `Watched ${shortDate(facts.watched)}`].filter(Boolean).join('  ')}</T>
+        <T dim>{[item.year, facts.rating !== undefined && starText(facts.rating), facts.watched && `Watched ${shortDate(facts.watched)}`].filter(Boolean).join('  ')}</T>
         <Label>{`Rewatch ${REWATCH}`}</Label>
         <Choices options={['Yes', 'No']} value={item.rewatch ? 'Yes' : 'No'} onChange={(v) => change(v === 'Yes')} />
         <View style={{ marginTop: 16 }}>
@@ -251,7 +252,7 @@ export function PickSheet({ list: listId, back }: SheetProps & { list: string })
           initialNumToRender={20}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
-          contentContainerStyle={{ paddingBottom: 24 }}
+          contentContainerStyle={{ paddingBottom: 48 }}
           ListHeaderComponent={header}
           ListEmptyComponent={<Empty text="Nothing matches." />}
           renderItem={({ item: x }) => (
@@ -260,7 +261,7 @@ export function PickSheet({ list: listId, back }: SheetProps & { list: string })
               bold={inList(x)}
               cells={[
                 { text: x.year && x.kind === 'movie' ? String(x.year) : '', width: YEAR },
-                { text: x.rating === undefined ? '' : formatRating(x.rating), width: RATING },
+                { text: x.rating === undefined ? '' : starText(x.rating), width: RATING },
                 { text: x.watched ? shortDate(x.watched) : '', width: DATE },
               ]}
               onPress={() => toggle(toItem({ ...x, list: 'watched', year: x.kind === 'movie' ? x.year : undefined }))}
