@@ -1,12 +1,14 @@
 import * as Haptics from 'expo-haptics';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
-import { Modal, Platform, View } from 'react-native';
+import { Linking, Modal, Platform, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Browse } from './src/browse';
 import { todayISO } from './src/format';
 import { Lists } from './src/custom';
 import { Arrange, type ArrangeJob } from './src/arrange';
+import { FollowingProvider, useFollowing } from './src/following';
+import { readLink } from './src/insights';
 import { Watched } from './src/lists';
 import { ToWatchTab } from './src/next';
 import type { Saved } from './src/backup';
@@ -29,6 +31,31 @@ function Main() {
   // Tabs that have been opened stay as they were left.
   const [visited, setVisited] = useState<Tab[]>(['Watched']);
   const [job, setJob] = useState<ArrangeJob>();
+
+  const show = (t: Tab) => {
+    setTab(t);
+    setVisited((all) => (all.includes(t) ? all : [...all, t]));
+  };
+
+  // A tap on a widget opens the app with a link.
+  const { setView } = useFollowing();
+  const [link, setLink] = useState<string>();
+  useEffect(() => {
+    Linking.getInitialURL().then((url) => url && setLink(url), () => {});
+    const sub = Linking.addEventListener('url', ({ url }) => setLink(url));
+    return () => sub.remove();
+  }, []);
+  useEffect(() => {
+    if (!ready || !link) return;
+    setLink(undefined);
+    const to = readLink(link);
+    if (!to) return;
+    show('To watch');
+    setView(to.to === 'next' ? 'Next episodes' : 'Titles');
+    const entry = to.to === 'pick' && entries.find((e) => e.id === to.id);
+    // Something half typed is not thrown away.
+    setSheets((all) => (all.some((s) => s.type === 'entry') ? all : entry ? [{ type: 'entry', entry }] : []));
+  }, [ready, link, entries, setView]);
 
   // On a new phone iCloud can take a moment to bring the backups down.
   const [offer, setOffer] = useState<Saved>();
@@ -95,8 +122,7 @@ function Main() {
             style={{ flex: 1, alignItems: 'center', minHeight: 48 }}
             onPress={() => {
               if (Platform.OS !== 'web') Haptics.selectionAsync();
-              setTab(t);
-              setVisited((all) => (all.includes(t) ? all : [...all, t]));
+              show(t);
             }}
           >
             <T dim={t !== tab} maxFontSizeMultiplier={1.15} style={{ fontSize: 15 }}>{t}</T>
@@ -125,7 +151,9 @@ export default function App() {
     <SafeAreaProvider style={{ backgroundColor: '#000' }}>
       <StatusBar style="light" />
       <LibraryProvider>
-        <Main />
+        <FollowingProvider>
+          <Main />
+        </FollowingProvider>
       </LibraryProvider>
     </SafeAreaProvider>
   );

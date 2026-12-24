@@ -6,6 +6,7 @@ import { backups, backUp, cloudReady, lastHere, readBackup } from './cloud';
 import type { Contents, Saved } from './backup';
 import type { Sort } from './filter';
 import { formerGroup, groupOf, sameTitle, servicesOf, todayISO } from './format';
+import { noteGone } from './insights';
 import { ENTRIES, readKey, writeKey } from './keys';
 import { mergeLists, onlyNew } from './notes';
 import { findExact, getServices, getStatus, getTitle } from './tmdb';
@@ -382,13 +383,13 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!ready || !apiKey || refreshing.current) return;
     const stale = current.current.filter(
-      (e) => e.list === 'watch' && e.tmdb && (!e.services || Date.now() - (e.checked ?? 0) > DAY),
+      (e) => e.list === 'watch' && e.tmdb && (!e.services || e.minutes === undefined || Date.now() - (e.checked ?? 0) > DAY),
     );
     const found: { entry: Entry; service: string }[] = [];
     refreshing.current = true;
     pool(stale, async (e) => {
       const status = await getStatus(apiKey, e, true);
-      patch((x) => x.id === e.id && x.tmdb === e.tmdb, () => ({ ...status, checked: Date.now() }));
+      patch((x) => x.id === e.id && x.tmdb === e.tmdb, (x) => ({ ...status, gone: noteGone(x, status.services!, todayISO()), checked: Date.now() }));
       if (e.priority && e.checked && !servicesOf(e).length && status.service) found.push({ entry: e, service: status.service });
     })
       .catch(() => {}) // Offline: the saved details stay, and it tries again next time.

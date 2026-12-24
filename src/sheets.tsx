@@ -9,6 +9,7 @@ import { ItemSheet, PickSheet, ToListSheet } from './custom';
 import {
   addDays, episodeCode, fullTitle, parseShortDate, REWATCH, sameTitle, servicesOf, shortDate, starText, todayISO,
 } from './format';
+import { leftText } from './insights';
 import { toItem } from './notes';
 import { useLibrary } from './store';
 import { getDetails, getSeason, type Details, type Episode, type Title } from './tmdb';
@@ -89,7 +90,7 @@ const isSaved = (e: NewEntry | Entry): e is Entry => 'id' in e;
 const number = (s: string) => (/^\d+$/.test(s.trim()) ? Number(s) : undefined);
 
 export function EntrySheet({ entry, open, back, close }: SheetProps & { entry: NewEntry | Entry }) {
-  const { add, update, remove, entries, apiKey } = useLibrary();
+  const { add, update, remove, entries, apiKey, profile, today } = useLibrary();
   // Linking happens on another sheet, so read the saved copy for what it fills in.
   const saved = isSaved(entry) ? entries.find((e) => e.id === entry.id) : undefined;
   const [list, setList] = useState(entry.list);
@@ -244,10 +245,11 @@ export function EntrySheet({ entry, open, back, close }: SheetProps & { entry: N
             <Field accessibilityLabel="Release date" value={release} onChangeText={setRelease} placeholder="12.25" keyboardType="numbers-and-punctuation" />
             <Label>Streaming on</Label>
             {(saved ?? entry).tmdb ? (
-              <T>{service || 'Nowhere yet'}</T>
+              <T>{service || (saved?.gone ? 'Nowhere now' : 'Nowhere yet')}</T>
             ) : (
               <Field accessibilityLabel="Streaming on" value={service} onChangeText={setService} placeholder="Not known" />
             )}
+            {!!saved && !!leftText(saved, profile.services, today) && <T dim>{leftText(saved, profile.services, today)}</T>}
           </>
         )}
 
@@ -300,6 +302,7 @@ export function TitleSheet({ title, open, back }: SheetProps & { title: Title })
     release: info?.release,
     service: info?.services[0],
     services: info?.services,
+    minutes: title.kind === 'movie' ? info?.runtime : undefined,
     titled: mine[0] ? mine[0].titled : true,
     was: mine[0]?.was,
     tmdb: title.id,

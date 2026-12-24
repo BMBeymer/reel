@@ -1,11 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Alert, Platform, View } from 'react-native';
 import type { Saved } from './backup';
-import { shortDate, toISO } from './format';
-import { SERVICES } from './services';
+import { fullTitle, shortDate, toISO } from './format';
+import { worthAdding } from './insights';
+import { FREE, SERVICES } from './services';
 import { Body, SheetHead, type SheetProps } from './sheets';
 import { useLibrary } from './store';
-import { Action, Field, Label, LINE, Press, T, Toggles } from './ui';
+import { Action, Field, GOLD, Label, LINE, Press, T, Toggles } from './ui';
 
 export const ICONS: [string, string][] = [
   ['🐇', 'Rabbit'], ['🦈', 'Shark'], ['🐕', 'Dog'], ['🐈', 'Cat'], ['🦊', 'Fox'],
@@ -46,7 +47,36 @@ export function confirmRestore(b: Saved, onYes: () => void) {
   ]);
 }
 
-export function ProfileSheet({ back }: SheetProps) {
+/** Which other services would open up the most of the to watch list. */
+function WorthAdding({ open }: Pick<SheetProps, 'open'>) {
+  const { entries, profile, today } = useLibrary();
+  const [shown, setShown] = useState<string>();
+  const rows = useMemo(() => worthAdding(entries, profile.services, today).slice(0, 5), [entries, profile.services, today]);
+  if (!profile.services.length || !rows.length) return null;
+  return (
+    <>
+      <Label>Worth subscribing to</Label>
+      <T dim>Titles on your to watch list that none of your services have.</T>
+      {rows.map(({ service, titles }) => {
+        const liked = titles.filter((e) => e.priority).length;
+        return (
+          <View key={service}>
+            <Press selected={shown === service} onPress={() => setShown(shown === service ? undefined : service)} style={{ minHeight: 44 }}>
+              <T>{`${service}${FREE.includes(service) ? ' (free)' : ''}  ${titles.length} ${titles.length === 1 ? 'title' : 'titles'}`}{!!liked && <T style={{ color: GOLD }}>{`  ${liked} particularly interested`}</T>}</T>
+            </Press>
+            {shown === service && titles.map((e) => (
+              <Press key={e.id} onPress={() => open({ type: 'entry', entry: e })} style={{ paddingLeft: 16 }}>
+                <T style={e.priority && { color: GOLD, fontWeight: '700' }}>{fullTitle(e)}</T>
+              </Press>
+            ))}
+          </View>
+        );
+      })}
+    </>
+  );
+}
+
+export function ProfileSheet({ open, back }: SheetProps) {
   const { profile, setProfile, cloud, lastBackup, backUpNow, restore, listCloud, entries, lists } = useLibrary();
   const [name, setName] = useState(profile.name);
   const [saved, setSaved] = useState<Saved[]>([]);
@@ -80,6 +110,8 @@ export function ProfileSheet({ back }: SheetProps) {
         <Label>Streaming services you have</Label>
         <T dim>Pick for me only suggests titles on these. They are also shown first when a title is on several.</T>
         <Toggles options={names} value={profile.services} onChange={(v) => setProfile({ services: names.filter((n) => v.includes(n)) })} />
+
+        <WorthAdding open={open} />
 
         <Label>iCloud backup</Label>
         {!cloud ? (

@@ -7,6 +7,7 @@ import { starText, fullTitle, REWATCH, servicesOf, shelfOf, shortDate, whereText
 import { byWatched } from './notes';
 import type { Open } from './sheets';
 import { useLibrary } from './store';
+import { leftText } from './insights';
 import type { Entry, Shelf } from './types';
 import { Choices, DATE, Field, Heads, Label, Press, RATING, Row, T, WHERE, YEAR } from './ui';
 
@@ -206,7 +207,7 @@ export function ToWatch({ open, arrange }: TabProps) {
         <Row
           title={fullTitle(e) + (e.rewatch ? ` ${REWATCH}` : '')}
           gold={e.priority}
-          note={e.note}
+          note={[leftText(e, profile.services, today), e.note].filter(Boolean).join('  ')}
           label={e.priority ? `${fullTitle(e)}, particularly interested, ${whereText(e, today, profile.services)}` : undefined}
           cells={[{ text: yearText(e), width: YEAR }, { text: whereText(e, today, profile.services), width: WHERE }]}
           onPress={() => open({ type: 'entry', entry: e })}

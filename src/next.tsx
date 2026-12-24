@@ -1,71 +1,21 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { SectionList, View } from 'react-native';
 import { bestService, formerGroup, groupOf, servicesOf, shortDate, todayISO } from './format';
 import { Empty, ToWatch, type TabProps } from './lists';
-import { followed, nextUp, type Followed, type NextUp, type ShowInfo } from './shows';
-import { pool, useLibrary } from './store';
-import { getShowInfo } from './tmdb';
+import { useFollowing, VIEWS } from './following';
+import { isHidden } from './insights';
+import { nextUp, type Followed, type NextUp, type ShowInfo } from './shows';
+import { useLibrary } from './store';
 import type { Entry } from './types';
 import { Choices, DATE, Heads, Label, Press, Row, T, WHERE } from './ui';
 
-const SHOWS = 'shows.v2';
-const FRESH = 12 * 60 * 60 * 1000;
-
-const isHidden = (hidden: string[], e: Entry) => hidden.includes(groupOf(e)) || hidden.includes(formerGroup(e) ?? '-');
-
-type Infos = Record<string, ShowInfo>;
 type Item = { show: Followed; next: NextUp; info?: ShowInfo; hidden: boolean };
 
 function NextEpisodes({ open }: TabProps) {
-  const { entries, apiKey, today, tick, hidden, setHidden, profile } = useLibrary();
-  const [infos, setInfos] = useState<Infos>();
+  const { apiKey, today, hidden, setHidden, profile } = useLibrary();
+  const { shows, infos, busy, problem } = useFollowing();
   const [hiding, setHiding] = useState(false);
   const [showDone, setShowDone] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string>();
-  const running = useRef(false);
-  /** Which shows were asked about since the app was last opened, so a failing one is not asked again and again. */
-  const tried = useRef(new Map<number, number>());
-  const shows = useMemo(() => followed(entries), [entries]);
-  const ids = useMemo(() => shows.map((s) => s.entry.tmdb).filter((x): x is number => !!x), [shows]);
-
-  useEffect(() => {
-    (async () => {
-      try {
-        setInfos(JSON.parse((await AsyncStorage.getItem(SHOWS)) ?? '{}'));
-      } catch {
-        setInfos({}); // Only a copy of what TMDB said; it is fetched again.
-      }
-    })();
-  }, []);
-
-  const loaded = !!infos;
-  useEffect(() => {
-    if (!infos || !apiKey || running.current) return;
-    const stale = ids.filter((id) => tried.current.get(id) !== tick && Date.now() - (infos[id]?.checked ?? 0) > FRESH);
-    if (!stale.length) return;
-    running.current = true;
-    for (const id of stale) tried.current.set(id, tick);
-    setBusy(true);
-    setProblem(undefined);
-    const got: Infos = {};
-    pool(stale, async (id) => {
-      try {
-        got[id] = await getShowInfo(apiKey, id);
-      } catch (e) {
-        setProblem((e as Error).message);
-      }
-    }).then(() => {
-      running.current = false;
-      setBusy(false);
-      setInfos((old) => {
-        const next = { ...old, ...got };
-        AsyncStorage.setItem(SHOWS, JSON.stringify(next)).catch(() => {});
-        return next;
-      });
-    });
-  }, [loaded, ids, apiKey, tick, busy]);
 
   // A show hidden under its old name stays hidden after TMDB's name is used.
   const toggle = (e: Entry) =>
@@ -150,10 +100,8 @@ function whereNext({ next, info, show }: Item, mine: string[]): string {
   return bestService(info?.services ?? servicesOf(show.entry), mine) ?? '';
 }
 
-const VIEWS = ['Titles', 'Next episodes'] as const;
-
 export function ToWatchTab(props: TabProps) {
-  const [view, setView] = useState<(typeof VIEWS)[number]>('Titles');
+  const { view, setView } = useFollowing();
   return (
     <View style={{ flex: 1 }}>
       <View style={{ paddingHorizontal: 16 }}>

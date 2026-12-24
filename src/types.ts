@@ -1,5 +1,8 @@
 export type Shelf = 'available' | 'soon' | 'out';
 
+/** A service that stopped having a title, and the day that was noticed. */
+export type Gone = { service: string; date: string };
+
 export type Entry = {
   id: string;
   /** Position in the order things were added; later entries are higher. */
@@ -22,9 +25,12 @@ export type Entry = {
   service?: string;
   /** Everywhere it streams, as TMDB last said. */
   services?: string[];
-  /** Particularly interested: shown in bold on the to watch list. */
+  gone?: Gone[];
+  /** How long it runs. For a show, one episode. 0 when TMDB does not say. */
+  minutes?: number;
+  /** Particularly interested: shown in yellow. */
   priority?: boolean;
-  /** Seen before this. Shown as ↻. */
+  /** Seen before this. Shown as ↺. */
   rewatch?: boolean;
   /** The person's own words: why, or who recommended it. */
   note?: string;

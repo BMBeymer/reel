@@ -22,7 +22,7 @@ export type Details = Title & {
   cast: string[];
   seasons: { number: number; episodes: number }[];
 };
-export type Episode = { number: number; name: string; release?: string };
+export type Episode = { number: number; name: string; release?: string; minutes?: number };
 
 export class TmdbError extends Error {}
 class NotFound extends TmdbError {}
@@ -165,19 +165,23 @@ export async function getSeason(key: string, id: number, season: number): Promis
     number: e.episode_number,
     name: e.name,
     release: e.air_date || undefined,
+    minutes: e.runtime || undefined,
   }));
 }
 
-/** Current release date and service for something on a list. */
-export async function getStatus(key: string, e: Entry, fresh = false): Promise<Pick<Entry, 'release' | 'service' | 'services'>> {
+/** Current release date, services and length for something on a list. */
+export async function getStatus(key: string, e: Entry, fresh = false): Promise<Pick<Entry, 'release' | 'service' | 'services' | 'minutes'>> {
   const id = e.tmdb!;
   const services = await getServices(key, e.kind, id, fresh);
   const service = services[0];
   if (e.kind === 'tv' && e.season !== undefined) {
     const episodes = await getSeason(key, id, e.season).catch(() => []);
-    return { service, services, release: episodes.find((x) => x.number === e.episode)?.release };
+    const mine = episodes.find((x) => x.number === e.episode);
+    return { service, services, release: mine?.release, minutes: (mine ?? episodes[0])?.minutes ?? 0 };
   }
-  return { service, services, release: toTitle(await get(key, `/${e.kind}/${id}`), e.kind)?.release };
+  const r = await get(key, `/${e.kind}/${id}`);
+  const minutes = r.runtime || r.episode_run_time?.[0] || r.last_episode_to_air?.runtime || 0;
+  return { service, services, release: toTitle(r, e.kind)?.release, minutes };
 }
 
 /** Missing when TMDB has taken the page away or left the name out. */

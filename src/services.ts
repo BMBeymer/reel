@@ -33,6 +33,9 @@ export const serviceFromCode = (code: string) =>
 
 export const codeForService = (name: string) => SERVICES.find((s) => s.name === name)?.code;
 
+/** These cost nothing, so they are worth turning on, not subscribing to. */
+export const FREE = ['Tubi', 'Kanopy', 'Hoopla', 'Pluto TV', 'Roku'];
+
 /** Short names for the providers TMDB lists, without repeats such as a plan with ads. */
 export function shortServices(names: string[]): string[] {
   const known = SERVICES.filter((s) => names.some((n) => s.match.test(n))).map((s) => s.name);

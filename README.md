@@ -40,6 +40,15 @@ The TMDB key is not included. `modules/cloud-store` is the small native part, an
 `plugins/with-icloud.js` asks Apple for the permission when the app is built, so the
 first build with it needs you to be signed in to Apple.
 
+## Widgets
+
+Tonight's pick and Next episodes are in `src/home.ios.tsx`, made with `expo-widgets`. The app
+hands iOS two weeks at a time (`planHome` in `src/insights.ts`), so they change each day while it
+is closed. After two weeks without opening the app they stop changing until it is opened.
+
+"Left Netflix" is noticed when the app checks TMDB, once a day at most. TMDB does not say in
+advance what is about to leave.
+
 ## Development
 
     npm run web        # open it in a browser

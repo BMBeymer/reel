@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Share, View } from 'react-native';
 import { drawNext } from './filter';
-import { fullTitle, servicesOf, shelfOf } from './format';
+import { fullTitle, servicesOf } from './format';
+import { fitsTime, pickable } from './insights';
 import { buildReview, reviewText, reviewYears } from './review';
 import { Body, SheetHead, type SheetProps } from './sheets';
 import { useLibrary } from './store';
@@ -40,6 +41,7 @@ export function ReviewSheet({ back }: SheetProps) {
 }
 
 const KINDS = ['All', 'Movies', 'TV'] as const;
+const TIMES = ['Any length', 'Under 30 min', 'Under 60 min', 'Under 100 min', 'Under 120 min'] as const;
 const BOLD = 'Particularly interested only';
 
 /** A random title that can be streamed now, on a service the person has. */
@@ -47,18 +49,19 @@ export function RandomSheet({ open, back }: SheetProps) {
   const { entries, today, profile } = useLibrary();
   const [kind, setKind] = useState<(typeof KINDS)[number]>('All');
   const [only, setOnly] = useState(false);
+  const [time, setTime] = useState<(typeof TIMES)[number]>('Any length');
   const [picked, setPicked] = useState<string>();
   const [shown, setShown] = useState<string[]>([]);
   const mine = profile.services;
 
-  const pool = entries.filter(
+  const limit = Number(/\d+/.exec(time)?.[0]) || undefined;
+  const able = pickable(entries, mine, today).filter(
     (e) =>
-      e.list === 'watch' &&
-      shelfOf(e, today) === 'available' &&
-      (!mine.length || servicesOf(e).some((s) => mine.includes(s))) &&
       (kind === 'All' || (kind === 'TV') === (e.kind === 'tv')) &&
       (!only || e.priority),
   );
+  const pool = able.filter((e) => fitsTime(e, limit));
+  const unknown = limit ? able.filter((e) => !e.minutes).length : 0;
   const pick = pool.find((e) => e.id === picked);
   const draw = () => {
     const next = drawNext(pool, shown, picked, Math.random);
@@ -79,12 +82,15 @@ export function RandomSheet({ open, back }: SheetProps) {
         <Action title={mine.length ? 'Change your services' : 'Choose your services'} onPress={() => open({ type: 'profile' })} />
         <Choices options={KINDS} value={kind} onChange={setKind} />
         <Toggles options={[BOLD]} value={only ? [BOLD] : []} onChange={(v) => setOnly(!!v.length)} />
+        <Choices options={TIMES} value={time} onChange={setTime} />
+        {!!limit && kind !== 'Movies' && <T dim>For TV, this is the length of one episode.</T>}
+        {!!unknown && <T dim>{`${unknown} left out because the length is not known. Titles need to be matched to TMDB for that.`}</T>}
         {!pool.length && <T dim>Nothing on your to watch list fits.</T>}
         <Action title={pick ? 'Pick another' : `Pick one of ${pool.length}`} disabled={!pool.length || (!!pick && pool.length === 1)} onPress={draw} />
         {pick && (
           <View style={{ marginTop: 32 }}>
             <T style={[{ fontSize: 30, lineHeight: 38, fontWeight: '700' }, pick.priority && { color: GOLD }]}>{fullTitle(pick)}</T>
-            <T>{[pick.year, where].filter(Boolean).join('  ')}</T>
+            <T>{[pick.year, where, pick.minutes && `${pick.minutes} min`].filter(Boolean).join('  ')}</T>
             {!!pick.note && <T dim style={{ marginTop: 8 }}>{pick.note}</T>}
             <View style={{ marginTop: 16 }}>
               <Action title="Open" onPress={() => open({ type: 'entry', entry: pick })} />
