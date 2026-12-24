@@ -23,6 +23,8 @@ export type Entry = {
   priority?: boolean;
   /** Seen before this. Shown as ↻. */
   rewatch?: boolean;
+  /** The person's own words: why, or who recommended it. */
+  note?: string;
   /** Place in the hand-made order, if the list was rearranged. */
   pos?: number;
   /** Where the notes had it. Release date and service take over when known. */

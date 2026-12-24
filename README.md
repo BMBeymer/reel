@@ -26,13 +26,19 @@ in to Apple yourself. When the build is done, open the TestFlight app.
 Export first (More > Export as text) and keep the text somewhere safe. Then build
 again the same way as before, into the same app, so the lists on the phone stay.
 
+## Alerts
+
+Turn them on under More. They are made on the phone, with no server and no push
+key. Bold titles get one at 9 in the morning on release day. The check for new
+streaming services runs when the app opens, and otherwise when iOS allows it.
+
 ## Development
 
     npm run web        # open it in a browser
     npm test           # note format tests
     npm run typecheck
 
-The export includes custom lists and rewatches. It does not keep a hand-made order
+The export includes custom lists, rewatches and notes. It does not keep a hand-made order
 of the watched list, or which TMDB title something was matched to.
 
 `NOTES_FILE=path/to/note.txt npm test` also checks that a real note survives an

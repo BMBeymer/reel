@@ -1,5 +1,6 @@
 import { addDays, todayISO } from './format';
 import { pickService } from './services';
+import type { ShowInfo } from './shows';
 import type { Entry } from './types';
 
 /** Streaming services are looked up for this country. */
@@ -114,9 +115,10 @@ function providers(r: any): string[] {
 
 const serviceCache = new Map<string, Promise<string | undefined>>();
 
-export function getService(key: string, kind: 'movie' | 'tv', id: number): Promise<string | undefined> {
+/** `fresh` asks again instead of using the answer from earlier. */
+export function getService(key: string, kind: 'movie' | 'tv', id: number, fresh = false): Promise<string | undefined> {
   const name = `${kind}/${id}`;
-  let hit = serviceCache.get(name);
+  let hit = fresh ? undefined : serviceCache.get(name);
   if (!hit) {
     hit = get(key, `/${name}/watch/providers`).then((r) => pickService(providers(r)));
     hit.catch(() => serviceCache.delete(name));
@@ -142,6 +144,23 @@ export async function getDetails(key: string, kind: 'movie' | 'tv', id: number):
   };
 }
 
+const toSpot = (e: any) => (e ? { season: e.season_number, episode: e.episode_number } : undefined);
+
+export async function getShowInfo(key: string, id: number): Promise<ShowInfo> {
+  const r = await get(key, `/tv/${id}`, { append_to_response: 'watch/providers' });
+  const next = toSpot(r.next_episode_to_air);
+  return {
+    checked: Date.now(),
+    seasons: (r.seasons ?? [])
+      .filter((s: any) => s.season_number > 0)
+      .map((s: any) => ({ number: s.season_number, episodes: s.episode_count })),
+    last: toSpot(r.last_episode_to_air),
+    next: next && { ...next, release: r.next_episode_to_air.air_date || undefined },
+    service: pickService(providers(r['watch/providers'])),
+    ended: r.status === 'Ended' || r.status === 'Canceled',
+  };
+}
+
 export async function getSeason(key: string, id: number, season: number): Promise<Episode[]> {
   const r = await get(key, `/tv/${id}/season/${season}`);
   return (r.episodes ?? []).map((e: any) => ({
@@ -152,9 +171,9 @@ export async function getSeason(key: string, id: number, season: number): Promis
 }
 
 /** Current release date and service for something on a list. */
-export async function getStatus(key: string, e: Entry): Promise<Pick<Entry, 'release' | 'service'>> {
+export async function getStatus(key: string, e: Entry, fresh = false): Promise<Pick<Entry, 'release' | 'service'>> {
   const id = e.tmdb!;
-  const service = await getService(key, e.kind, id);
+  const service = await getService(key, e.kind, id, fresh);
   if (e.kind === 'tv' && e.season !== undefined) {
     const episodes = await getSeason(key, id, e.season).catch(() => []);
     return { service, release: episodes.find((x) => x.number === e.episode)?.release };

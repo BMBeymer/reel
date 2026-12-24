@@ -10,7 +10,7 @@ export type ParseResult = { entries: NewEntry[]; lists: ImportedList[]; skipped:
  *   Minions & Monsters (26)(PC)*          to watch: year, service, particularly interested
  *   Harry Potter 1.1 (26)(M)(12.25)       to watch: year, service, release date
  * The app adds (↻) for a rewatch, (TV) for a show with no episode, and custom lists
- * under "List: name" or "Ranked list: name".
+ * under "List: name" or "Ranked list: name". A line "Note: ..." belongs to the title above it.
  */
 export function parseNotes(text: string, now = new Date().getFullYear()): ParseResult {
   const entries: NewEntry[] = [];
@@ -20,10 +20,18 @@ export function parseNotes(text: string, now = new Date().getFullYear()): ParseR
   let year = now;
   const lists: ImportedList[] = [];
   let custom: ImportedList | undefined;
+  let above: NewEntry | undefined;
 
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.replace(/^\s*\d+\.(\s+|$)/, '').trim();
     if (!line || /^[=\s]+$/.test(line) || /^\d{4}$/.test(line)) continue;
+
+    const note = /^note:\s*(.+)$/i.exec(line);
+    if (note && above) {
+      above.note = note[1];
+      continue;
+    }
+    above = undefined;
 
     const named = /^(ranked )?list:\s*(.+)$/i.exec(line);
     if (named) {
@@ -57,7 +65,7 @@ export function parseNotes(text: string, now = new Date().getFullYear()): ParseR
       continue;
     }
     const entry = parseLine(line, list, shelf, year, now);
-    if (entry) entries.push(entry);
+    if (entry) entries.push((above = entry));
     else skipped.push(line);
   }
   return { entries, lists, skipped };
@@ -139,7 +147,10 @@ function parseLine(
 const tag = (s: string | undefined) => (s ? `(${s})` : '');
 const monthDay = (iso: string) => iso.split('-').slice(1).map(Number).join('.');
 
-function noteLine(e: Entry): string {
+const noteLine = (e: Entry) =>
+  titleLine(e) + (e.note ? `\n   Note: ${e.note.replace(/\s*\n\s*/g, ' ')}` : '');
+
+function titleLine(e: Entry): string {
   const year = (e.kind === 'tv' && e.episode === undefined ? '(TV)' : '') + (e.year ? shortYear(e.year) : '');
   const again = e.rewatch ? tag(REWATCH) : '';
   if (e.list === 'watched') {

@@ -3,7 +3,7 @@ import { FlatList, SectionList, View } from 'react-native';
 import type { ArrangeJob } from './arrange';
 import { inMyOrder, matchesText, NO_FILTER, countFilters, parseBound, passes, sortRows, type Column, type Sort } from './filter';
 import { FilterButton, FilterPanel } from './filters';
-import { formatRating, fullTitle, REWATCH, shelfOf, shortDate, todayISO, whereText, yearText } from './format';
+import { formatRating, fullTitle, REWATCH, shelfOf, shortDate, whereText, yearText } from './format';
 import { byWatched } from './notes';
 import type { Open } from './sheets';
 import { useLibrary } from './store';
@@ -137,7 +137,7 @@ const SHELVES: [Shelf, string][] = [
 ];
 
 export function ToWatch({ open, arrange }: TabProps) {
-  const { entries, sorts, setSort, arrange: savePlaces } = useLibrary();
+  const { entries, sorts, setSort, arrange: savePlaces, today } = useLibrary();
   const [kind, setKind] = useState<Kind>('All');
   const [find, setFind] = useState('');
   const [filter, setFilter] = useState(NO_FILTER);
@@ -148,14 +148,13 @@ export function ToWatch({ open, arrange }: TabProps) {
   const all = useMemo(() => entries.filter((e) => e.list === 'watch').sort((a, b) => a.seq - b.seq), [entries]);
   const services = useMemo(() => servicesIn(all), [all]);
   const shelves = useMemo(() => {
-    const today = todayISO();
     return SHELVES.map(([shelf, title]) => {
       let rows = all.filter((e) => shelfOf(e, today) === shelf);
       if (shelf === 'soon') rows.sort((a, b) => (a.release ?? '9').localeCompare(b.release ?? '9'));
       rows = sort.by === 'mine' ? inMyOrder(rows, false) : sortRows(rows, sort);
       return { title, rows, data: rows.filter((e) => isKind(e, kind) && matchesText(e, query) && passes(e, filter)) };
     });
-  }, [all, sort, kind, query, filter]);
+  }, [all, sort, kind, query, filter, today]);
 
   const edit = (title: string, rows: Entry[]) =>
     arrange({
@@ -207,6 +206,7 @@ export function ToWatch({ open, arrange }: TabProps) {
         <Row
           title={fullTitle(e) + (e.rewatch ? ` ${REWATCH}` : '')}
           bold={e.priority}
+          note={e.note}
           label={e.priority ? `${fullTitle(e)}, particularly interested, ${whereText(e)}` : undefined}
           cells={[{ text: yearText(e), width: YEAR }, { text: whereText(e), width: WHERE }]}
           onPress={() => open({ type: 'entry', entry: e })}

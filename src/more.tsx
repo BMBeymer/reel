@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { alertsOn, SUPPORTED, turnOff, turnOn } from './alerts';
 import { Linking, ScrollView, Share, View } from 'react-native';
 import { onlyNew, parseNotes, writeNotes } from './notes';
 import type { TabProps } from './lists';
@@ -37,6 +38,28 @@ export function More({ open }: TabProps) {
   // In the notes, something without a rating was usually a rewatch.
   const unrated = useMemo(() => entries.filter((e) => e.list === 'watched' && e.rating === undefined && !e.rewatch), [entries]);
   const [marked, setMarked] = useState<string>();
+
+  const [alerts, setAlerts] = useState(false);
+  const [alertNote, setAlertNote] = useState<string>();
+  const [denied, setDenied] = useState(false);
+  useEffect(() => {
+    alertsOn().then(setAlerts, () => {});
+  }, []);
+  const toggleAlerts = async () => {
+    try {
+      setAlertNote(undefined);
+      if (alerts) await turnOff();
+      else if (!(await turnOn(entries))) {
+        setDenied(true);
+        setAlertNote('Alerts are turned off for this app in your phone settings.');
+        return;
+      }
+      setDenied(false);
+      setAlerts(!alerts);
+    } catch {
+      setAlertNote('That did not work. Try again.');
+    }
+  };
 
   const saveKey = async () => {
     setKeyNote('Checking');
@@ -102,6 +125,16 @@ export function More({ open }: TabProps) {
           )}
         </>
       )}
+
+      <Label>Release alerts</Label>
+      <T>Get an alert for bold titles on the day they come out, and when they start streaming. The streaming check runs when you open the app, and now and then when it is closed.</T>
+      {SUPPORTED ? (
+        <Action title={alerts ? 'Turn off alerts' : 'Turn on alerts'} onPress={toggleAlerts} />
+      ) : (
+        <T dim>Alerts work only on iPhone.</T>
+      )}
+      {alertNote && <T dim>{alertNote}</T>}
+      {denied && <Action title="Open phone settings" onPress={() => Linking.openSettings()} />}
 
       <Label>TMDB key</Label>
       {apiKey ? (

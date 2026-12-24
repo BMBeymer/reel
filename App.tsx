@@ -7,13 +7,14 @@ import { Browse } from './src/browse';
 import { todayISO } from './src/format';
 import { Lists } from './src/custom';
 import { Arrange, type ArrangeJob } from './src/arrange';
-import { ToWatch, Watched } from './src/lists';
+import { Watched } from './src/lists';
+import { ToWatchTab } from './src/next';
 import { More } from './src/more';
 import { SheetView, type Sheet } from './src/sheets';
 import { LibraryProvider, useLibrary } from './src/store';
 import { LINE, Press, T } from './src/ui';
 
-const TABS = { Watched, 'To watch': ToWatch, Lists, Browse, More };
+const TABS = { Watched, 'To watch': ToWatchTab, Lists, Browse, More };
 type Tab = keyof typeof TABS;
 
 function Main() {
@@ -32,19 +33,24 @@ function Main() {
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16, paddingTop: 8, minHeight: 48 }}>
         <T accessibilityRole="header" style={{ fontSize: 26, lineHeight: 34, fontWeight: '600' }}>{tab}</T>
         {(tab === 'Watched' || tab === 'To watch') && (
-          <Press
-            label={tab === 'Watched' ? 'Log something by hand' : 'Add something by hand'}
-            onPress={() =>
-              open({
-                type: 'entry',
-                entry: tab === 'Watched'
-                  ? { list: 'watched', kind: 'movie', title: '', watched: todayISO() }
-                  : { list: 'watch', kind: 'movie', title: '' },
-              })
-            }
-          >
-            <T>Add</T>
-          </Press>
+          <View style={{ flexDirection: 'row', gap: 20 }}>
+            <Press onPress={() => open({ type: tab === 'Watched' ? 'review' : 'random' })}>
+              <T>{tab === 'Watched' ? 'Year in review' : 'Pick for me'}</T>
+            </Press>
+            <Press
+              label={tab === 'Watched' ? 'Log something by hand' : 'Add something by hand'}
+              onPress={() =>
+                open({
+                  type: 'entry',
+                  entry: tab === 'Watched'
+                    ? { list: 'watched', kind: 'movie', title: '', watched: todayISO() }
+                    : { list: 'watch', kind: 'movie', title: '' },
+                })
+              }
+            >
+              <T>Add</T>
+            </Press>
+          </View>
         )}
       </View>
       {problem && <T style={{ padding: 16 }}>{problem}</T>}

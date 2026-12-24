@@ -61,7 +61,7 @@ test('importing twice adds nothing, and real repeats survive', () => {
 
 test('rewatches, whole shows and custom lists survive an export', () => {
   const entries = save([
-    { list: 'watched', kind: 'movie', title: 'Prisoners', year: 2013, watched: '2026-12-16', rewatch: true },
+    { list: 'watched', kind: 'movie', title: 'Prisoners', year: 2013, watched: '2026-12-16', rewatch: true, note: 'Sam (from work) said\nwatch it' },
     { list: 'watch', kind: 'tv', title: 'Beef', year: 2023, shelf: 'out' },
   ]);
   const lists = [{
@@ -75,6 +75,7 @@ test('rewatches, whole shows and custom lists survive an export', () => {
   const back = parseNotes(writeNotes(entries, lists, '2026-12-24'), 2026);
   assert.deepEqual(back.skipped, []);
   assert.deepEqual([back.entries[0].rewatch, back.entries[1].kind], [true, 'tv']);
+  assert.deepEqual([back.entries[0].note, back.entries[1].note], ['Sam (from work) said watch it', undefined]);
   let n = 0;
   const merged = mergeLists([], back.lists, () => String(n++));
   assert.deepEqual(merged[0].items.map((x) => [x.title, x.kind, !!x.rewatch]), [

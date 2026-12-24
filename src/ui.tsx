@@ -139,13 +139,15 @@ export function Heads<C extends string>({ columns, sort, onSort }: {
 
 /** One line of a list: the name, then a cell for each column. */
 export function Row({
-  title, cells, onPress, bold, label,
+  title, cells, onPress, bold, label, note,
 }: {
   title: string;
   cells: Cell[];
   onPress: () => void;
   bold?: boolean;
   label?: string;
+  /** A dim line under the title. */
+  note?: string;
 }) {
   return (
     <Pressable
@@ -154,7 +156,10 @@ export function Row({
       onPress={onPress}
       style={({ pressed }) => [styles.row, pressed && { opacity: 0.45 }]}
     >
-      <T style={[styles.title, bold && { fontWeight: '700' }]}>{title}</T>
+      <View style={styles.title}>
+        <T style={bold && { fontWeight: '700' }}>{title}</T>
+        {!!note && <T dim numberOfLines={1} style={{ fontSize: 13, lineHeight: 18 }}>{note}</T>}
+      </View>
       {cells.map((c, i) => (
         <T key={i} maxFontSizeMultiplier={1.1} style={[styles.meta, { width: c.width }]}>{c.text}</T>
       ))}
@@ -169,9 +174,9 @@ export const styles = StyleSheet.create({
   action: { minHeight: 44, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: LINE },
   choices: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 20 },
   field: { minHeight: 44, minWidth: 0, borderBottomWidth: 1, borderColor: LINE, paddingVertical: 8, outlineWidth: 0 },
-  row: { flexDirection: 'row', alignItems: 'baseline', gap: 8, paddingVertical: 9, paddingHorizontal: 16 },
+  row: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingVertical: 9, paddingHorizontal: 16 },
   heads: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingBottom: 6, backgroundColor: '#000', borderBottomWidth: 1, borderColor: LINE },
   head: { fontSize: 12, lineHeight: 15 },
   title: { flex: 1 },
-  meta: { fontSize: 14, textAlign: 'right', fontVariant: ['tabular-nums'] },
+  meta: { fontSize: 14, paddingTop: 1, textAlign: 'right', fontVariant: ['tabular-nums'] },
 });

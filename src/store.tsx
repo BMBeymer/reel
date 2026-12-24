@@ -1,24 +1,17 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import * as SecureStore from 'expo-secure-store';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Platform } from 'react-native';
+import { AppState } from 'react-native';
+import { syncReleases, tellStreaming } from './alerts';
 import type { Sort } from './filter';
-import { groupOf, sameTitle } from './format';
+import { groupOf, sameTitle, todayISO } from './format';
+import { ENTRIES, readKey, writeKey } from './keys';
 import { mergeLists, onlyNew } from './notes';
 import { findExact, getService, getStatus } from './tmdb';
 import type { CustomList, Entry, ImportedList, ListItem, NewEntry, NewItem } from './types';
 
-const ENTRIES = 'entries.v1';
 const LISTS = 'lists.v1';
 const SORTS = 'sorts.v1';
-const KEY = 'tmdb-key';
 const DAY = 24 * 60 * 60 * 1000;
-
-const readKey = () => (Platform.OS === 'web' ? AsyncStorage.getItem(KEY) : SecureStore.getItemAsync(KEY));
-async function writeKey(key: string) {
-  if (Platform.OS === 'web') return key ? AsyncStorage.setItem(KEY, key) : AsyncStorage.removeItem(KEY);
-  return key ? SecureStore.setItemAsync(KEY, key) : SecureStore.deleteItemAsync(KEY);
-}
 
 let counter = 0;
 const newId = () => `${Date.now().toString(36)}-${(counter++).toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
@@ -69,6 +62,10 @@ type Library = {
   /** Saves a hand-made order, given ids from top to bottom. */
   arrange: (ids: string[]) => void;
   markRewatches: (ids: string[]) => void;
+  /** Today's date. It moves on when the app is opened on a new day. */
+  today: string;
+  /** Goes up each time the app comes to the front. */
+  tick: number;
   sorts: Sorts;
   setSort: (which: keyof Sorts, sort: Sort) => void;
   lists: CustomList[];
@@ -83,7 +80,7 @@ type Library = {
 const Context = createContext<Library | null>(null);
 export const useLibrary = () => useContext(Context)!;
 
-async function pool<T>(items: T[], work: (item: T) => Promise<void>) {
+export async function pool<T>(items: T[], work: (item: T) => Promise<void>) {
   const queue = [...items];
   const run = async () => {
     for (let item = queue.shift(); item !== undefined; item = queue.shift()) await work(item);
@@ -94,6 +91,9 @@ async function pool<T>(items: T[], work: (item: T) => Promise<void>) {
 export function LibraryProvider({ children }: { children: ReactNode }) {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [lists, setLists] = useState<CustomList[]>([]);
+  const [today, setToday] = useState(todayISO);
+  const [tick, setTick] = useState(0);
+  const refreshing = useRef(false);
   const [sorts, setSorts] = useState(FIRST_SORTS);
   const [apiKey, setKey] = useState('');
   const [ready, setReady] = useState(false);
@@ -123,7 +123,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       } catch {
         // Only a preference; the usual order is fine.
       }
-      setKey((await readKey().catch(() => '')) || '');
+      setKey(await readKey().catch(() => ''));
       setReady(true);
     })();
   }, []);
@@ -296,17 +296,42 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     return { matched, left: total - matched };
   }, [apiKey, link]);
 
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
+      setToday(todayISO());
+      setTick((n) => n + 1);
+    });
+    return () => sub.remove();
+  }, []);
+
+  // Release day alerts follow the list, a moment after it stops changing.
+  useEffect(() => {
+    if (!ready || !loaded.current) return;
+    const timer = setTimeout(() => syncReleases(entries).catch(() => {}), 1500);
+    return () => clearTimeout(timer);
+  }, [ready, entries, today]);
+
   // Once a day, see whether anything on the list has come out or moved service.
   useEffect(() => {
-    if (!ready || !apiKey) return;
+    if (!ready || !apiKey || refreshing.current) return;
     const stale = current.current.filter(
       (e) => e.list === 'watch' && e.tmdb && Date.now() - (e.checked ?? 0) > DAY,
     );
+    const found: { entry: Entry; service: string }[] = [];
+    refreshing.current = true;
     pool(stale, async (e) => {
-      const status = await getStatus(apiKey, e);
+      const status = await getStatus(apiKey, e, true);
       patch((x) => x.id === e.id && x.tmdb === e.tmdb, () => ({ ...status, checked: Date.now() }));
-    }).catch(() => {}); // Offline: the saved details stay, and it tries again next time.
-  }, [ready, apiKey, patch]);
+      if (e.priority && e.checked && !e.service && status.service) found.push({ entry: e, service: status.service });
+    })
+      .catch(() => {}) // Offline: the saved details stay, and it tries again next time.
+      .then(() => tellStreaming(found))
+      .catch(() => {})
+      .finally(() => {
+        refreshing.current = false;
+      });
+  }, [ready, apiKey, patch, tick]);
 
   const setApiKey = useCallback(async (key: string) => {
     await writeKey(key);
@@ -316,11 +341,11 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const value = useMemo(
     () => ({
       ready, problem, entries, apiKey, progress, setApiKey, add, importNew, update, remove, link, matchAll,
-      arrange, markRewatches, sorts, setSort, lists,
+      arrange, markRewatches, today, tick, sorts, setSort, lists,
       createList, updateList, removeList, addToList, factsOf,
     }),
     [ready, problem, entries, apiKey, progress, setApiKey, add, importNew, update, remove, link, matchAll,
-      arrange, markRewatches, sorts, setSort, lists,
+      arrange, markRewatches, today, tick, sorts, setSort, lists,
       createList, updateList, removeList, addToList, factsOf],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;

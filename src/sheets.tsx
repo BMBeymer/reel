@@ -2,6 +2,7 @@ import * as Haptics from 'expo-haptics';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Alert, Platform, ScrollView, View } from 'react-native';
 import { Results } from './browse';
+import { RandomSheet, ReviewSheet } from './extras';
 import { ItemSheet, PickSheet, ToListSheet } from './custom';
 import {
   addDays, episodeCode, formatRating, fullTitle, parseShortDate, RATINGS, REWATCH, sameTitle, shortDate, todayISO,
@@ -17,6 +18,8 @@ export type Sheet =
   | { type: 'title'; title: Title }
   | { type: 'link'; entry: Entry }
   | { type: 'toList'; item: NewItem }
+  | { type: 'review' }
+  | { type: 'random' }
   | { type: 'pick'; list: string }
   | { type: 'item'; list: string; item: string };
 export type Open = (sheet: Sheet) => void;
@@ -29,6 +32,8 @@ export function SheetView({ sheet: s, ...props }: SheetProps & { sheet: Sheet })
     case 'title': return <TitleSheet title={s.title} {...props} />;
     case 'link': return <LinkSheet entry={s.entry} {...props} />;
     case 'toList': return <ToListSheet item={s.item} {...props} />;
+    case 'review': return <ReviewSheet {...props} />;
+    case 'random': return <RandomSheet {...props} />;
     case 'pick': return <PickSheet list={s.list} {...props} />;
     case 'item': return <ItemSheet list={s.list} item={s.item} {...props} />;
   }
@@ -93,6 +98,7 @@ export function EntrySheet({ entry, open, back, close }: SheetProps & { entry: N
   const [date, setDate] = useState(entry.watched ? shortDate(entry.watched) : '');
   const [release, setRelease] = useState(entry.release ? shortDate(entry.release) : '');
   const [service, setService] = useState(entry.service ?? '');
+  const [note, setNote] = useState(entry.note ?? '');
   const [priority, setPriority] = useState(!!entry.priority);
   // A new log of something seen before starts out as a rewatch.
   const [rewatch, setRewatch] = useState(entry.rewatch ?? (!saved && entry.list === 'watched' && !!entry.title && seenBefore(entries, entry)));
@@ -135,6 +141,7 @@ export function EntrySheet({ entry, open, back, close }: SheetProps & { entry: N
       release: releaseISO,
       service: service.trim() || undefined,
       priority: priority || undefined,
+      note: note.trim() || undefined,
       rewatch: rewatch || undefined,
       pos: list === base.list ? base.pos : undefined,
     };
@@ -154,7 +161,7 @@ export function EntrySheet({ entry, open, back, close }: SheetProps & { entry: N
   const next = () => {
     const s = number(season)!;
     const e = number(episode)! + 1;
-    const { rating: _r, id: _i, seq: _s, pos: _p, rewatch: _w, ...rest } = { ...entry, ...saved } as Entry;
+    const { rating: _r, id: _i, seq: _s, pos: _p, rewatch: _w, note: _n, ...rest } = { ...entry, ...saved } as Entry;
     const already = entries.some(
       (x) => x.list === 'watched' && x.title === rest.title && x.season === s && x.episode === e,
     );
@@ -218,6 +225,9 @@ export function EntrySheet({ entry, open, back, close }: SheetProps & { entry: N
             </View>
           </>
         )}
+
+        <Label>Note</Label>
+        <Field accessibilityLabel="Note" value={note} onChangeText={setNote} placeholder="Why, or who recommended it" multiline autoCorrect autoCapitalize="sentences" />
 
         <Label>{`Rewatch ${REWATCH}`}</Label>
         <Choices options={['Yes', 'No']} value={rewatch ? 'Yes' : 'No'} onChange={(v) => setRewatch(v === 'Yes')} />

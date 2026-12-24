@@ -105,5 +105,5 @@ export function move<T>(rows: T[], from: number, to: number): T[] {
   return next;
 }
 
-export const matchesText = (e: Pick<Entry, 'title' | 'season' | 'episode'>, find: string) =>
-  fullTitle(e).toLowerCase().includes(find.trim().toLowerCase());
+export const matchesText = (e: Pick<Entry, 'title' | 'season' | 'episode' | 'note'>, find: string) =>
+  `${fullTitle(e)}\n${e.note ?? ''}`.toLowerCase().includes(find.trim().toLowerCase());
