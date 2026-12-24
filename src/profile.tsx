@@ -115,7 +115,7 @@ export function ProfileSheet({ open, back }: SheetProps) {
 
         <Label>iCloud backup</Label>
         {!cloud ? (
-          <T dim>{Platform.OS === 'web' ? 'iCloud backup works only in the iPhone app.' : 'iCloud is not available. Check that you are signed in to iCloud in your phone settings.'}</T>
+          <T dim>{Platform.OS === 'web' ? 'iCloud backup works only in the iPhone app.' : 'iCloud backup is not in this version yet. Keep a copy with Export as text, under More.'}</T>
         ) : (
           <>
             <T>Your lists and profile are backed up by themselves after each change. iOS sends them to iCloud when it can.</T>

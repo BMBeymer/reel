@@ -109,7 +109,7 @@ export function More({ open }: TabProps) {
       {importNote && <T style={{ marginTop: 8 }}>{importNote}</T>}
 
       <Label>Export</Label>
-      <T>iCloud backup is in your profile. This makes a copy you can read and keep anywhere.</T>
+      <T>Your lists are saved only on this phone. Export now and then to keep a copy.</T>
       <Action title="Export as text" onPress={doExport} disabled={!entries.length} />
       {exportNote && <T dim>{exportNote}</T>}
 
